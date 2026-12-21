@@ -5,6 +5,7 @@
 # created once by a maintainer, as a published prerelease and not as a draft (a draft is not visible to the build
 # jobs' read-only token, so "Start from the published file" would fail in every build job):
 #   gh release create data-latest --prerelease --title "City data (rolling)" --notes "See DATA-LICENSE.md"
+# What data-latest may hold, and when a build needs a new tag instead: DECISIONS.md, "Published city files".
 name: city-data
 on:
   # enable once the data-latest release exists
