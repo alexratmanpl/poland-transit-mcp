@@ -62,7 +62,7 @@ jobs:
             echo "::error::could not read the assets of the data-latest release"
             exit 1
           fi
-          if printf '%s\n' "$names" | grep -qxF "$CITY.sqlite.gz"; then
+          if grep -qxF -- "$CITY.sqlite.gz" <<<"$names"; then  # no pipe: a long listing cannot fail it under pipefail
             gh release download data-latest -p "$CITY.sqlite.gz" -D data/cities
             gunzip -f "data/cities/$CITY.sqlite.gz"
           else
