@@ -224,7 +224,7 @@ def _import_feed(db: sqlite3.Connection, path: Path, feed: Feed, snapper: WalkGr
             stated_start = int(r.get("feed_start_date") or 0)
             stated_end = int(r.get("feed_end_date") or 0)
 
-    # With feed.stop_timezone, a feed is cut to the trips that serve that zone (D29: whole trips of services that
+    # With feed.stop_timezone, a feed is cut to the trips that serve that zone (whole trips of services that
     # touch Poland). They keep every stop whose clock agrees with Polish time over the feed's dates (e.g. Praha,
     # Berlin); a stop on another clock (e.g. Vilnius) is dropped, and the trip keeps its parts on Polish time.
     today = _date.today()
