@@ -97,7 +97,7 @@ uv run poland-transit-mcp build poland --download       # trains + FlixBus; no o
   the server's `--data-dir` is the `cities/` folder itself).
 - **A rebuild does not replace a good city file with a worse one.** The build compares its new file with the current
   `<city>.sqlite` in the data dir, if there is one. When a feed that was `ok` there is now missing, broken or skipped
-  (for example its first download failed, or `--skip-gtfs` was given), or stores less than half the runs it had, the
+  (for example its first download failed, or `--skip-gtfs` was given), has already ended while the current one is still valid, or stores less than half the runs it had, the
   build keeps the current file, saves the new one as `<city>.sqlite.rejected` (a full-size file, deleted by the next
   successful build), names the feed and exits with code 3. Fix the feed, or pass `--force` to replace the file
   anyway. A feed of the current file that has already ended is not protected. A failed download keeps the previous

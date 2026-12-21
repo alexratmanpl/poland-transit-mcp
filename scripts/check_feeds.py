@@ -37,7 +37,7 @@ def main(argv: list[str] | None = None) -> int:
     a = ap.parse_args(argv)
     ok, bad = verdict(read_feeds(a.file), a.published)
     for line in bad:
-        # on one line: a broken feed's status can hold text from the feed, and a new line could start a workflow command
+        # always on one line: a new line in it could start a workflow command of its own
         print(f"::{'warning' if ok else 'error'}::{a.file.stem}: {' '.join(line.split())}")
     return 0 if ok else 1
 

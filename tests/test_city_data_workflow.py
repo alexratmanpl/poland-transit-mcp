@@ -153,6 +153,18 @@ def test_only_a_ticked_publish_or_the_schedule_attaches_files():
     assert len(commands) == 1, f"one upload command, inside the PUBLISH condition, expected: {commands}"
 
 
+def test_the_build_job_checks_the_timetables_before_and_after_the_artifact():
+    """The first check knows whether the city has a published file and comes before the artifact; the second does not,
+    and comes after it, so a file with one bad timetable is attached and the job is red."""
+    build = WORKFLOW.read_text(encoding="utf-8").split("\n  upload:\n", 1)[0]
+    check = 'run: uv run python scripts/check_feeds.py "data/cities/$CITY.sqlite"'
+    order = ["id: published\n", 'gunzip -f "data/cities/$CITY.sqlite.gz"\n            echo "found=yes" >> "$GITHUB_OUTPUT"\n',
+             "PUBLISHED: ${{ steps.published.outputs.found }}\n", check + " ${PUBLISHED:+--published}\n",
+             "uses: actions/upload-artifact@", check + "\n"]
+    at = [build.find(text) for text in order]
+    assert -1 not in at and at == sorted(at), dict(zip(order, at))
+
+
 # ---- which files may be attached --------------------------------------------------------------------
 
 TODAY = date(2026, 12, 22)

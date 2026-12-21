@@ -5,7 +5,8 @@ failed, or a local input is gone), a server sends a truncated or nearly empty fe
 used to replace a good city file with a worse one. Before the new file replaces the current one in the data dir, its
 feeds are compared with the current file's feeds:
 
-- a feed that was `ok` and is not `ok` now (missing, broken, skipped), or
+- a feed that was `ok` and is not `ok` now (missing, broken, skipped), or has already ended while the current file's
+  has not, or
 - a feed whose stored runs fell below MIN_RUNS_RATIO of the current file's
 
 stops the replacement: the current file stays, the new one is kept beside it as `<city>.sqlite.rejected` for a look,
@@ -67,6 +68,10 @@ def worse_feeds(old: list[dict] | None, new: list[dict], today: date | None = No
         name = f"{f.get('name')} ({f.get('key')})"
         if f.get("status") != "ok":
             out.append(f"{name}: was ok in the current file, now {f.get('status')}")
+            continue
+        ends = _day(f.get("end_date"))
+        if ends and ends < today:
+            out.append(f"{name}: still valid in the current file, but the new one ended on {ends.isoformat()}")
             continue
         runs, runs_before = f.get("runs"), before.get("runs")
         if isinstance(runs, int) and isinstance(runs_before, int) and runs_before > 0 \

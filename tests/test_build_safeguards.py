@@ -58,6 +58,10 @@ def test_worse_feeds():
     found = worse_feeds(old, [feed("A", status="missing"), feed("B", runs=49), feed("E", status="broken")], TODAY)
     assert found == ["Test GTFS (A): was ok in the current file, now missing",
                      "Test GTFS (B): 49 runs, down from 100 in the current file (below 50%): the feed looks gutted"]
+    # a new feed that has already ended does not replace one that is still valid; one that ends today does
+    ended, today = (int((TODAY - timedelta(days=d)).strftime("%Y%m%d")) for d in (1, 0))
+    assert "still valid in the current file" in worse_feeds(old, [feed("A", end_date=ended)], TODAY)[0]
+    assert worse_feeds(old, [feed("A", end_date=today)], TODAY) == []
     assert worse_feeds(old, [feed("A", status="skipped")], TODAY) == [
         "Test GTFS (A): was ok in the current file, now skipped"]  # --skip-gtfs needs --force too
 

@@ -116,8 +116,9 @@ jobs:
         env:
           CITY: ${{ matrix.city }}
         run: uv run python scripts/check_feeds.py "data/cities/$CITY.sqlite"
-  # Attaches every city that built and passed its checks, when two or more did; a city whose build failed keeps its
-  # published file. A manual run without "publish" does everything here except the upload itself.
+  # Attaches every city that built and passed its checks, when two or more did; a city whose build failed before
+  # its artifact keeps its published file (the last step of a build job can fail after it: that file is attached).
+  # A manual run without "publish" does everything here except the upload itself.
   # Only <city>.sqlite.gz from the artifact city-<city>, for a city of the list below, is attached;
   # any other file stops the whole upload before anything is attached. When only one city built, nothing is
   # attached: download-artifact unpacks a lone matching artifact into out/ without its folder, so the file is no
