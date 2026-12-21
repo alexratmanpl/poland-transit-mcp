@@ -90,9 +90,11 @@ jobs:
           path: ${{ matrix.city }}.sqlite.gz
           if-no-files-found: error
           retention-days: 3
-  # Attaches every city that built and passed its check; a city whose build failed keeps its published file.
-  # Only <city>.sqlite.gz from the artifact city-<city>, for a city of the list below, is attached; any other file
-  # stops the whole upload before anything is attached.
+  # Attaches every city that built and passed its check, when two or more did; a city whose build failed keeps its
+  # published file. Only <city>.sqlite.gz from the artifact city-<city>, for a city of the list below, is attached;
+  # any other file stops the whole upload before anything is attached. When only one city built, nothing is
+  # attached: download-artifact unpacks a lone matching artifact into out/ without its folder, so the file is no
+  # longer tied to its artifact's name, and the upload stops with an error saying so.
   upload:
     needs: build
     if: ${{ !cancelled() }}
@@ -104,7 +106,9 @@ jobs:
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333  # v8.0.2
         with:
           pattern: city-*
-          path: out  # each artifact in a folder of its own, out/<artifact name>/ (no merge-multiple)
+          # each artifact in a folder of its own, out/<artifact name>/ (no merge-multiple), except when only one artifact
+          # matches: the action then unpacks it into out/ itself, and the check below refuses that layout
+          path: out
       - name: Attach to the data-latest release
         env:
           GH_TOKEN: ${{ github.token }}
@@ -118,6 +122,16 @@ jobs:
           cities="gdansk krakow wroclaw poznan torun lublin katowice zakopane warszawa"
           shopt -s nullglob dotglob
           files=()
+          # a lone artifact comes down flat, as out/<city>.sqlite.gz: refused, with its own message
+          entries=(out/*)
+          if [ ${#entries[@]} -eq 1 ] && [ -f "${entries[0]}" ] && [ ! -L "${entries[0]}" ]; then
+            for c in $cities; do
+              if [ "${entries[0]}" = "out/$c.sqlite.gz" ]; then
+                echo "::error::only one city artifact came down, and GitHub unpacks a single artifact flat; nothing was attached (the other builds failed or were cancelled: see the build jobs)"
+                exit 1
+              fi
+            done
+          fi
           bad=0
           for entry in out/*; do
             name=${entry#out/}
