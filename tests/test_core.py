@@ -115,6 +115,81 @@ def test_a_download_writes_a_new_temporary_file_and_removes_a_broken_one(tmp_pat
     assert sorted(p.name for p in tmp_path.iterdir()) == ["gdansk.sqlite", "gdansk.sqlite.part", "victim.txt"]
 
 
+def _serve_files(monkeypatch, unpublished):
+    """net._open answering a gzipped body per city, and 404 for the cities in `unpublished`; returns the ids asked."""
+    import gzip
+    import io
+    import urllib.error
+
+    from poland_transit_mcp import net
+    monkeypatch.delenv("POLAND_TRANSIT_DATA_URL", raising=False)
+    asked = []
+
+    def answer(url, timeout):
+        cid = url.rsplit("/", 1)[1].removesuffix(".sqlite.gz")
+        asked.append(cid)
+        if cid in unpublished:
+            raise urllib.error.HTTPError(url, 404, "Not Found", {}, None)
+        return io.BytesIO(gzip.compress(f"{cid} bytes".encode()))
+    monkeypatch.setattr(net, "_open", answer)
+    return asked
+
+
+@pytest.mark.parametrize("named", [["gdansk", "krakow", "torun"], []])
+def test_a_download_of_published_cities_saves_them_all(tmp_path, monkeypatch, named):
+    from poland_transit_mcp import cli
+    from poland_transit_mcp.config import CITIES
+    asked = _serve_files(monkeypatch, unpublished=set())
+    cli.main(["download", *([",".join(named)] if named else []), "--data-dir", str(tmp_path)])  # no SystemExit
+    expected = named or list(CITIES)
+    assert asked == expected
+    assert sorted(p.name for p in tmp_path.iterdir()) == sorted(f"{c}.sqlite" for c in expected)
+
+
+def test_a_city_not_published_is_reported_and_the_others_are_still_saved(tmp_path, monkeypatch, capsys):
+    """A 404 in the middle of the list skips that city only; a city named on the command line that did not arrive
+    makes the command exit 1, after the others were saved."""
+    from poland_transit_mcp import cli
+    asked = _serve_files(monkeypatch, unpublished={"krakow"})
+    with pytest.raises(SystemExit) as e:
+        cli.main(["download", "gdansk,krakow,torun", "--data-dir", str(tmp_path)])
+    assert e.value.code == 1
+    assert asked == ["gdansk", "krakow", "torun"]
+    assert sorted(p.name for p in tmp_path.iterdir()) == ["gdansk.sqlite", "torun.sqlite"]
+    err = capsys.readouterr().err
+    assert "could not download krakow: HTTP Error 404" in err
+    assert "saved: gdansk, torun; not found at the data-latest release: krakow" in err
+
+
+def test_download_with_no_list_exits_0_when_only_the_national_layer_is_unpublished(tmp_path, monkeypatch, capsys):
+    """With no list, every built-in city is asked for; the national layer (poland) is not published, so its 404
+    alone does not fail the command, and any other city's does."""
+    from poland_transit_mcp import cli
+    from poland_transit_mcp.config import CITIES
+    _serve_files(monkeypatch, unpublished={"poland"})
+    cli.main(["download", "--data-dir", str(tmp_path / "a")])  # no SystemExit
+    assert sorted(p.stem for p in (tmp_path / "a").iterdir()) == sorted(c for c in CITIES if c != "poland")
+    assert "not found at the data-latest release: poland" in capsys.readouterr().err
+    for unpublished in ({"poland", "krakow"}, {"krakow"}, set(CITIES)):
+        _serve_files(monkeypatch, unpublished=unpublished)
+        with pytest.raises(SystemExit) as e:
+            cli.main(["download", "--data-dir", str(tmp_path / "b")])
+        assert e.value.code == 1, unpublished
+
+
+def test_cities_all_fetches_the_cities_after_an_unpublished_one(tmp_path, monkeypatch, capsys):
+    """--cities all asks in sorted order, so poland (never published) comes before poznan: its 404 must not stop
+    poznan, torun, warszawa, wroclaw and zakopane from being fetched."""
+    from poland_transit_mcp import cli
+    from poland_transit_mcp.config import CITIES
+    asked = _serve_files(monkeypatch, unpublished={"poland"})
+    with pytest.raises(SystemExit):  # the fake bytes are no city files, so the server finds no city and stops
+        cli.main(["--data-dir", str(tmp_path), "--cities", "all"])
+    assert asked == sorted(CITIES) and asked.index("poland") < asked.index("poznan")
+    assert sorted(p.stem for p in tmp_path.glob("*.sqlite")) == sorted(c for c in CITIES if c != "poland")
+    assert "not found at the data-latest release: poland" in capsys.readouterr().err
+
+
 @pytest.mark.parametrize("args, env, host, warned", [
     ([], None, "127.0.0.1", False),
     (["--host", "0.0.0.0"], None, "0.0.0.0", True),

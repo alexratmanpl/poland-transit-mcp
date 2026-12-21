@@ -16,6 +16,7 @@ import sys
 import tempfile
 import threading
 import time
+import urllib.error
 from pathlib import Path
 
 from . import (
@@ -62,15 +63,27 @@ def at_least(lowest: int):
 DOWNLOAD_DEADLINE_S = 1800  # a whole city file, however slowly the server sends it
 
 
-def download(ids: list[str], directory: Path, base: str | None = None) -> None:
+def download(ids: list[str], directory: Path, base: str | None = None) -> list[str]:
     """Fetches prebuilt <city>.sqlite.gz files (GitHub Releases by default) and unpacks them. Each one is unpacked
     into a new temporary file of its own beside the target (created exclusively, so a planted file or link there is
-    never written through), which replaces the target only when it is complete and is deleted when it is not."""
+    never written through), which replaces the target only when it is complete and is deleted when it is not.
+    A city the server answers 404 for (not published there) is logged and skipped, and the others are still
+    fetched; returns the ids skipped that way. Any other failure stops the download and is raised."""
     base = base or os.environ.get("POLAND_TRANSIT_DATA_URL") or DEFAULT_DATA_URL
+    not_found: list[str] = []
     for cid in ids:
         url = f"{base}/{cid}.sqlite.gz"
         log(f"downloading {url}")
-        with net.urlopen(url, timeout=120, deadline=DOWNLOAD_DEADLINE_S) as r:
+        try:
+            response = net.urlopen(url, timeout=120, deadline=DOWNLOAD_DEADLINE_S)
+        except urllib.error.HTTPError as e:
+            if e.code != 404:
+                raise
+            log(f"could not download {cid}: {e} (not published there)")
+            e.close()  # the error holds the response: release its connection now, not at garbage collection
+            not_found.append(cid)
+            continue
+        with response as r:
             directory.mkdir(parents=True, exist_ok=True)  # only once the server has answered: a failed fetch leaves nothing behind
             # not named *.sqlite: a leftover is never loaded as a city
             fd, part = tempfile.mkstemp(dir=directory, prefix=f".{cid}.", suffix=".part")
@@ -86,6 +99,12 @@ def download(ids: list[str], directory: Path, base: str | None = None) -> None:
                 Path(part).unlink(missing_ok=True)
                 raise
         log(f"saved {directory / f'{cid}.sqlite'}")
+    if not_found:
+        source = "the data-latest release" if base == DEFAULT_DATA_URL else "the download address in use"
+        saved = [c for c in ids if c not in not_found]
+        log(f"saved: {', '.join(saved) or 'none'}; not found at {source}: {', '.join(not_found)} "
+            f"(build one with: poland-transit-mcp build CITY --download)")
+    return not_found
 
 
 def serve(argv: list[str]) -> None:
@@ -149,7 +168,7 @@ def serve(argv: list[str]) -> None:
     if missing and not a.no_download:
         try:
             download(missing, directory)
-        except Exception as e:  # noqa: BLE001 - report and carry on with what we have
+        except Exception as e:  # noqa: BLE001 - report and carry on with what we have (a 404 is reported inside)
             log(f"could not download {', '.join(missing)}: {e}{net.tls_note(e)}")
     cities: dict[str, City] = {}
     for cid in wanted:
@@ -204,14 +223,19 @@ def main(argv: list[str] | None = None) -> None:
     argv = sys.argv[1:] if argv is None else argv
     if argv and argv[0] == "download":
         ap = argparse.ArgumentParser(prog="poland-transit-mcp download")
-        ap.add_argument("cities", nargs="?", default=",".join(CITIES))
+        ap.add_argument("cities", nargs="?", help="comma-separated city ids (default: every built-in city)")
         ap.add_argument("--data-dir")
         ap.add_argument("--from", dest="base")
         a = ap.parse_args(argv[1:])
+        ids = [c for c in a.cities.split(",") if c] if a.cities else list(CITIES)
         try:
-            download([c for c in a.cities.split(",") if c], data_dir(a.data_dir), a.base)
-        except Exception as e:  # noqa: BLE001 - one readable line instead of a traceback (an unpublished release answers 404)
-            log(f"could not download {a.cities}: {e}{net.tls_note(e)}")
+            not_found = download(ids, data_dir(a.data_dir), a.base)
+        except Exception as e:  # noqa: BLE001 - one readable line instead of a traceback
+            log(f"could not download {','.join(ids)}: {e}{net.tls_note(e)}")
+            sys.exit(1)
+        # cities named on the command line must all arrive. With no list, the national layer may be missing: the
+        # city-data workflow does not build it (DATA-LICENSE.md), so it is not published
+        if [c for c in not_found if a.cities or not CITIES[c].national]:
             sys.exit(1)
     elif argv and argv[0] == "build":
         from .build.build_city import main as build_main

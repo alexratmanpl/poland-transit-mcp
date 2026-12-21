@@ -2,7 +2,8 @@
 # "data-latest" release. Uses only the built-in GITHUB_TOKEN (no configured secrets) and never
 # commits data. The build jobs, which run third-party tools on third-party data, get a read-only token;
 # only the upload job, which runs no project code and no dependency, can write. The release itself is
-# created once by a maintainer:
+# created once by a maintainer, as a published prerelease and not as a draft (a draft is not visible to the build
+# jobs' read-only token, so "Start from the published file" would fail in every build job):
 #   gh release create data-latest --prerelease --title "City data (rolling)" --notes "See DATA-LICENSE.md"
 name: city-data
 on:
@@ -22,7 +23,8 @@ jobs:
       matrix:
         # every city of config.py (the national layer, poland, is not built here). warszawa: mkuran.pl's conversion
         # of ZTM Warszawa's data, published with ZTM's conditions (DATA-LICENSE.md). zakopane: the timetable of the
-        # town's lines 10-18 is made from this project's transcription in data-inputs/zakopane/ (step below)
+        # town's lines 10-18 is made from this project's transcription in data-inputs/zakopane/ (step below).
+        # The upload job keeps the same list ("cities=" in its script): change both together
         city: [gdansk, krakow, wroclaw, poznan, torun, lublin, katowice, zakopane, warszawa]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
@@ -47,16 +49,25 @@ jobs:
           rm -f data/cities/zakopane.sqlite data/cities/zakopane.sqlite.rejected
       - name: Start from the published file
         # the build compares its new file with this one and refuses a worse one (exit code 3), so the upload below
-        # never replaces a good file with one that lost a timetable; none is published yet on the first run
+        # never replaces a good file with one that lost a timetable; none is published yet on the first run. Only a
+        # release without this city's file counts as "nothing to compare with": any other failure (the release
+        # missing or unreadable, a network error, a failed download) fails the step, so the comparison is never
+        # skipped silently
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
+          CITY: ${{ matrix.city }}
         run: |
           mkdir -p data/cities
-          if gh release download data-latest -p "${{ matrix.city }}.sqlite.gz" -D data/cities 2>/dev/null; then
-            gunzip -f "data/cities/${{ matrix.city }}.sqlite.gz"
+          if ! names=$(gh release view data-latest --json assets --jq '.assets[].name'); then
+            echo "::error::could not read the assets of the data-latest release"
+            exit 1
+          fi
+          if grep -qxF -- "$CITY.sqlite.gz" <<<"$names"; then  # no pipe: a long listing cannot fail it under pipefail
+            gh release download data-latest -p "$CITY.sqlite.gz" -D data/cities
+            gunzip -f "data/cities/$CITY.sqlite.gz"
           else
-            echo "no published ${{ matrix.city }}.sqlite: nothing to compare with"
+            echo "no published $CITY.sqlite: nothing to compare with"
           fi
       - run: uv run poland-transit-mcp build ${{ matrix.city }} --download
       - name: Check the build
@@ -80,7 +91,11 @@ jobs:
           path: ${{ matrix.city }}.sqlite.gz
           if-no-files-found: error
           retention-days: 3
-  # Attaches every city that built and passed its check; a city whose build failed keeps its published file.
+  # Attaches every city that built and passed its check, when two or more did; a city whose build failed keeps its
+  # published file. Only <city>.sqlite.gz from the artifact city-<city>, for a city of the list below, is attached;
+  # any other file stops the whole upload before anything is attached. When only one city built, nothing is
+  # attached: download-artifact unpacks a lone matching artifact into out/ without its folder, so the file is no
+  # longer tied to its artifact's name, and the upload stops with an error saying so.
   upload:
     needs: build
     if: ${{ !cancelled() }}
@@ -92,8 +107,9 @@ jobs:
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333  # v8.0.2
         with:
           pattern: city-*
+          # each artifact in a folder of its own, out/<artifact name>/ (no merge-multiple), except when only one artifact
+          # matches: the action then unpacks it into out/ itself, and the check below refuses that layout
           path: out
-          merge-multiple: true
       - name: Attach to the data-latest release
         env:
           GH_TOKEN: ${{ github.token }}
@@ -103,8 +119,55 @@ jobs:
             echo "::error::Release 'data-latest' does not exist. A maintainer creates it once (see the comment at the top of this file)."
             exit 1
           fi
-          shopt -s nullglob
-          files=(out/*.sqlite.gz)
+          # the cities of the build job's matrix: keep this list the same as that one
+          cities="gdansk krakow wroclaw poznan torun lublin katowice zakopane warszawa"
+          shopt -s nullglob dotglob
+          files=()
+          # a lone artifact comes down flat, as out/<city>.sqlite.gz: refused, with its own message
+          entries=(out/*)
+          if [ ${#entries[@]} -eq 1 ] && [ -f "${entries[0]}" ] && [ ! -L "${entries[0]}" ]; then
+            for c in $cities; do
+              if [ "${entries[0]}" = "out/$c.sqlite.gz" ]; then
+                echo "::error::only one city artifact came down, and GitHub unpacks a single artifact flat; nothing was attached (the other builds failed or were cancelled: see the build jobs)"
+                exit 1
+              fi
+            done
+          fi
+          bad=0
+          for entry in out/*; do
+            name=${entry#out/}
+            city=${name#city-}
+            listed=no
+            for c in $cities; do
+              if [ "$city" = "$c" ]; then listed=yes; fi
+            done
+            if [ "$name" != "city-$city" ] || [ "$listed" != yes ] || [ -L "$entry" ] || [ ! -d "$entry" ]; then
+              echo "::error::unexpected entry among the artifacts: $name"
+              bad=1
+              continue
+            fi
+            inside=("$entry"/*)
+            if [ ${#inside[@]} -ne 1 ] || [ "${inside[0]}" != "$entry/$city.sqlite.gz" ] || [ -L "${inside[0]}" ] || [ ! -f "${inside[0]}" ]; then
+              echo "::error::the artifact $name must hold $city.sqlite.gz alone, as a file; it holds: ${inside[*]#"$entry"/}"
+              bad=1
+              continue
+            fi
+            if [ ! -s "${inside[0]}" ]; then
+              echo "::error::the artifact $name holds an empty $city.sqlite.gz"
+              bad=1
+              continue
+            fi
+            files+=("${inside[0]}")
+          done
+          if [ "$bad" -ne 0 ]; then
+            echo "::error::unexpected files: nothing was attached"
+            exit 1
+          fi
+          for c in $cities; do
+            if [ ! -e "out/city-$c" ]; then
+              echo "::warning::no file for $c (its build failed or was skipped): its published file stays"
+            fi
+          done
           if [ ${#files[@]} -eq 0 ]; then
             echo "::error::no city built"
             exit 1
