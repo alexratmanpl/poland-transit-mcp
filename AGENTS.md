@@ -224,7 +224,8 @@ uv run python scripts/measure.py --cities gdansk --trips 50    # Linux only: it 
     data sets from a definitions file
   - `scripts/`: `smoke.py` end-to-end check; `compare_engines.py` Rust vs Python; `measure.py`,
     `measure_intercity.py` speed and memory; `acceptance.py` acceptance queries; `compare_operator_feed.py`
-    stop times against an operator feed; `zakopane_gtfs.py` the Zakopane transcription; `gen_tools_doc.py`
+    stop times against an operator feed; `zakopane_gtfs.py` the Zakopane transcription; `check_feeds.py` whether the
+    `city-data` workflow may attach a city file; `gen_tools_doc.py`
     the generated reference in docs/TOOLS.md (rerun after changing a tool; a test fails until you do); `demo.py`,
     `engine_chart.py` the pictures in README and docs
 - **Deeper docs:** [docs/TOOLS.md](docs/TOOLS.md) (tools and answers), [docs/ENGINE.md](docs/ENGINE.md) (Rust
@@ -235,7 +236,7 @@ uv run python scripts/measure.py --cities gdansk --trips 50    # Linux only: it 
 - **Git:** never commit `data/`, `.venv/`, `.mcp.json`, `*.sqlite`, `*.pbf`, `*.zip` (all gitignored). Open PRs
   against the default branch.
 - **CI:** `test.yml` (Python 3.11/3.13, with and without the engine), `release.yml` (both packages; engine wheels for every platform only when
-  PyPI does not have that engine version yet, or when the "engine" input is ticked; PyPI publish is manual), `city-data.yml` (data build; manual until the `data-latest` release exists, then weekly).
+  PyPI does not have that engine version yet, or when the "engine" input is ticked; PyPI publish is manual), `city-data.yml` (data build; manual until the `data-latest` release exists, then weekly; a manual run is a rehearsal that attaches nothing unless its "publish" input is ticked, and it needs the release to exist, empty is enough).
 - **Security posture:** read-only tools; data files and upstream feeds are the one trust boundary
   (so: do not point `--from` / `POLAND_TRANSIT_DATA_URL` at untrusted hosts, and do not load city files you
   did not build). Do not widen `--http` beyond loopback.
