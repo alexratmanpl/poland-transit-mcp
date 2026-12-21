@@ -96,6 +96,9 @@ jobs:
   # any other file stops the whole upload before anything is attached. When only one city built, nothing is
   # attached: download-artifact unpacks a lone matching artifact into out/ without its folder, so the file is no
   # longer tied to its artifact's name, and the upload stops with an error saying so.
+  # With each file goes <city>.sqlite.gz.sha256 (a sha256sum line), in the same upload, and the job summary lists
+  # city, sha256 and size with the commit and the run. It identifies a file; it does not sign it, and no client
+  # reads it (they ask only for <city>.sqlite.gz).
   upload:
     needs: build
     if: ${{ !cancelled() }}
@@ -172,4 +175,25 @@ jobs:
             echo "::error::no city built"
             exit 1
           fi
-          gh release upload data-latest "${files[@]}" --clobber
+          # <city>.sqlite.gz.sha256 beside each file, as sha256sum writes it; in sums/, outside out/ (checked above)
+          mkdir sums
+          rows=()
+          sums=()
+          for f in "${files[@]}"; do
+            name=${f##*/}
+            (cd "${f%/*}" && sha256sum -- "$name") > "sums/$name.sha256"
+            read -r hash _ < "sums/$name.sha256"
+            size=$(wc -c < "$f")
+            rows+=("| ${name%.sqlite.gz} | $hash | $((size)) |")
+            sums+=("sums/$name.sha256")
+          done
+          gh release upload data-latest "${files[@]}" "${sums[@]}" --clobber
+          # written only once the upload has returned
+          {
+            echo "### Attached to data-latest"
+            echo "| city | sha256 | bytes |"
+            echo "| --- | --- | --- |"
+            printf '%s\n' "${rows[@]}"
+            echo
+            echo "Built from commit $GITHUB_SHA by run $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
+          } >> "$GITHUB_STEP_SUMMARY"
