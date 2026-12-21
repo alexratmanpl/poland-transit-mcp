@@ -20,7 +20,7 @@ class Feed:
     # made locally (e.g. transcribed from PDFs by a script) instead of downloaded; read from raw/<city>/<key>/
     local: str | None = None
     # keep only trips that call at a stop with this stop_timezone, whole as far as their stops keep Polish time
-    # (D29: e.g. a Praha - Wrocław coach whole; a stop on another clock, e.g. Vilnius, is dropped)
+    # (e.g. a Praha - Wrocław coach whole; a stop on another clock, e.g. Vilnius, is dropped)
     stop_timezone: str | None = None
     # stop names matching this regular expression are waypoints, not stops for passengers: they are left out
     not_stops: str | None = None

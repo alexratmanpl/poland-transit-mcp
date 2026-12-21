@@ -84,4 +84,4 @@ Checks against operator timetables and ten example trips: [CHECKS.md](CHECKS.md)
 - **Not in the data:** the private Kraków–Zakopane coaches and minibuses (Szwagropol, Majer, Trans-Kos…), PKS Polonus, Neobus, and fares. Answers for trips to or from Zakopane say so.
 - **No live train delays.** mkuran.pl publishes them (`updates.json`, CC BY 4.0); they are not used yet.
 - **No prebuilt `poland.sqlite`.** PKP PLK's terms allow it with credit and without resale; Koleje Mazowieckie's terms are still to be read. Build it with `poland-transit-mcp build poland --download`.
-- **The rail timetable changes on 13 Dec 2026.** Rebuild the file after that; `list_cities` (or `as_of` with `detail: "full"`) shows each feed's validity.
+- **The rail timetable changes each December.** Rebuild the file after each change; `list_cities` (or `as_of` with `detail: "full"`) shows each feed's validity.
