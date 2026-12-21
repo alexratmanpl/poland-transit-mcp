@@ -190,9 +190,10 @@ Map data comes from the `malopolskie` extract (the same file as Kraków), clippe
 Kościelisko, Kuźnice and the road to Palenica Białczańska.
 
 **Timetable source**
-- **City lines 10–18:** 9 PDFs on <https://www.zakopane.pl/komunikacjamiejska/rozklady-jazdy>, 2.2–4.3 MB each, retrieved 2026-11-15 19:45 UTC. Each page is a single 300-ppi image with no text layer, created 2026-09-29.
+- **City lines 10–18:** run by the town's municipal company, TESKO. 9 PDFs on <https://www.zakopane.pl/komunikacjamiejska/rozklady-jazdy>, 2.2–4.3 MB each, retrieved 2026-11-15 19:45 UTC. Each page is a single 300-ppi image with no text layer, created 2026-09-29.
 - **No other machine-readable timetable exists:** nothing in the Mobility Database or Transitland. The city's "Rozkład jazdy" page embeds rozkladzik.pl, a third-party site that was not checked.
-- **Terms:** timetables of a municipal service are public sector information, which everyone may re-use under the Act of 11 August 2021 on open data and the re-use of public sector information (Dz. U. 2023 poz. 1524). The zakopane.pl footer says "© Zakopane. Wszystkie prawa zastrzeżone." (all rights reserved) and states no re-use conditions; the town's BIP (public information bulletin) was not checked. The transcription is not published, so **no prebuilt Zakopane file with timetables is published** for now.
+- **Terms:** timetables of a municipal service are public sector information, which everyone may re-use under the Act of 11 August 2021 on open data and the re-use of public sector information (Dz. U. 2023 poz. 1524). The zakopane.pl footer says "© Zakopane. Wszystkie prawa zastrzeżone." (all rights reserved) and states no re-use conditions; the town's BIP (public information bulletin) was not checked. Credit: Gmina Miasto Zakopane.
+- **The transcription is in this repository**, in `data-inputs/zakopane/transcribe/` (folders `A` and `B`), and the `city-data` workflow builds the Zakopane file with its timetable from it.
 
 **How the timetable was made** (`scripts/zakopane_gtfs.py`)
 - **Two independent transcriptions:** two separate readers transcribed every page into JSON without seeing each other's work. Compared cell by cell, they agree on all **4,513** cells. The script refuses to run if they differ.

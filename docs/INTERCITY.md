@@ -15,8 +15,8 @@ Add the national layer `poland` (trains of 13 operators and FlixBus coaches) to 
 note: the private Kraków–Zakopane minibuses publish no open timetables and are not included
 ```
 
-The Zakopane bus leg comes from a local transcription of the city's PDF timetables, which is not published
-(see [DATA-LICENSE.md](../DATA-LICENSE.md)); your own build gives the walk instead. With three large cities plus
+The Zakopane bus leg comes from this project's transcription of the town's PDF timetables, in
+`data-inputs/zakopane/transcribe/` (see [DATA-LICENSE.md](../DATA-LICENSE.md)); a build without it gives the walk instead. With three large cities plus
 `poland`, give the server `--memory-budget 700`.
 
 ## What was built

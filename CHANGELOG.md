@@ -4,7 +4,11 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Ver
 
 ## Unreleased
 
+### Added
+- **The Zakopane transcription is in the repository.** The input of `scripts/zakopane_gtfs.py`, two readings of the 16 timetable pages of the town's lines 10–18 (one JSON file per page, folders `A` and `B`), is in `data-inputs/zakopane/transcribe/`, with a README on its source: the timetables the town publishes as image PDFs on zakopane.pl, credited to Gmina Miasto Zakopane. The folder is left out of the sdist (the wheel holds only the package).
+
 ### Build
+- **The `city-data` workflow builds Warszawa, and Zakopane with its timetable.** Warszawa (mkuran.pl's conversion of ZTM Warszawa's data, published with ZTM's conditions as DATA-LICENSE.md states them) is in the build matrix. Zakopane was built with map and walking only; a step for Zakopane now runs a first build for the street geometry, OSM stops and places, then `scripts/zakopane_gtfs.py` on the transcription, before the published file is downloaded, so the build that follows imports the timetable and is compared with the published file as every city's is.
 - **The engine's wheels are built only when its version is new.** `release.yml` built the engine for every platform on every run, so a server-only release waited on the scarce macOS runners for wheels PyPI already had. A first job, `engine`, reads the engine's version from `engine/pyproject.toml` (the version maturin publishes; it fails when `engine/Cargo.toml` has another) and asks PyPI for it, reading only the HTTP status: on 404 the engine is built, on 200 its jobs are skipped, and on anything else (PyPI unreachable, an error) it is built, to be safe. A pull request that changes `engine/` or `release.yml` still builds it, and the new "engine" input of a manual run forces it. When the engine was not built, `check` runs the test suite with the Linux wheel PyPI has for that version, and `publish` runs with the engine's jobs skipped, never after a failed job.
 
 ## 0.5.7 - 2026-11-23

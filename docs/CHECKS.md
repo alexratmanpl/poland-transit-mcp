@@ -382,7 +382,7 @@ On an Apple Silicon Mac, 2026-11-17: `scripts/compare_engines.py --cities gdansk
   | `poland-transit-mcp[fast]` with the engine on a package index (`--find-links` standing in for PyPI) | rust 0.1.0 | same |
   | `--with ./engine`, compiled from source | rust 0.1.0 | same |
 
-- **Workflows:** `actionlint` passed on the workflows as they were on 2026-11-16. `city-data.yml` has changed since (its build check) and was only checked as valid YAML.
+- **Workflows:** `actionlint` passed on the workflows as they were on 2026-11-16, and again on 2026-12-21 after `city-data.yml` gained Warszawa and Zakopane's timetable step.
 - **Not checked:** the macOS and Windows wheels, which can only be built on those systems (`release.yml` dry run).
 
 ## Memory budget for an MCP entry with Gdańsk, Warszawa and Katowice

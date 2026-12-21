@@ -86,11 +86,11 @@ uv run poland-transit-mcp build poland --download       # trains + FlixBus; no o
 |---|---|---|---|
 | `gdansk` | pomorskie | 2 min, about 35 MB | smallest useful test city |
 | `katowice` | slaskie | 4 min, 112 MB | GZM metropolis |
-| `warszawa` | mazowieckie | 9 min, 130 MB | largest; the `city-data` workflow does not build it yet (ZTM's terms were read 2026-11-19: re-use allowed with conditions, see SOURCES.md) |
+| `warszawa` | mazowieckie | 9 min, 130 MB | largest; in the `city-data` workflow's build matrix (ZTM Warszawa's conditions: name the source, when the data was made and obtained, and that it was processed; see SOURCES.md) |
 | `lublin` | lubelskie | 3 min (2.6 min of it downloading), 23.4 MB | buses and trolleybuses (ZDiTM) |
 | `poland` | none | 12–14 s, 14.5–20.6 MB | national layer: **no map**, only stations and timetables |
 | `krakow`, `wroclaw`, `poznan`, `torun` | małopolskie, dolnośląskie, wielkopolskie, kujawsko-pomorskie | not measured | in the `city-data` workflow's build matrix |
-| `zakopane` | małopolskie | not measured | map and walking only: the inputs of `scripts/zakopane_gtfs.py` (a transcription of the city's PDF timetables) are not published, so a build has no timetable |
+| `zakopane` | małopolskie | about 2 min, 6.1 MB | the timetable needs two builds: one for the map, then `scripts/zakopane_gtfs.py` on the transcription in `data-inputs/zakopane/transcribe/`, then the build again (the steps are in that folder's README; the `city-data` workflow runs them) |
 
 - Build flags: `--download` fetches the OSM extract and GTFS feeds first (omit it to reuse files in
   `data/raw/`), `--skip-gtfs`, `--force` (see the next point), `--data-dir` (the data root, default `./data`, with `raw/`, `work/` and `cities/`;
