@@ -151,6 +151,11 @@ jobs:
               bad=1
               continue
             fi
+            if [ ! -s "${inside[0]}" ]; then
+              echo "::error::the artifact $name holds an empty $city.sqlite.gz"
+              bad=1
+              continue
+            fi
             files+=("${inside[0]}")
           done
           if [ "$bad" -ne 0 ]; then
