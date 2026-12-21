@@ -231,7 +231,7 @@ What it holds, and what the build keeps:
 - A few hundred services also list past dates back to December 2025. Validity is taken from `feed_info.txt` (2026-11-12 ..) so that those do not stretch it.
 - Shapes kept, simplified to 25 m (lines across the country; 4 m in the cities).
 - Checked against Koleje Małopolskie's own feed: see [docs/CHECKS.md](docs/CHECKS.md).
-- The rail timetable changes on 13 December 2026; the feed is rebuilt about weekly.
+- The national rail timetable changes each December; the feed is rebuilt about weekly.
 
 ### FlixBus Europe GTFS (trips serving Poland)
 

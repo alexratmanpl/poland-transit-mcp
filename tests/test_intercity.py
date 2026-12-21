@@ -28,7 +28,7 @@ def legs(it, mode=None):
 
 def test_coach_times_in_utc_become_polish_time_and_trips_serving_poland_stay_whole(three):
     _, _, nat = three
-    # D29: a coach that serves Poland keeps its stops abroad on Polish time (Ausland, Berlin), not those on
+    # A coach that serves Poland keeps its stops abroad on Polish time (Ausland, Berlin), not those on
     # another clock (Wilno, Vilnius); a coach that never reaches Poland is dropped with its stops (Drezno)
     assert not resolve_stops(nat, "Wilno") and not resolve_stops(nat, "Drezno")
     abroad = scheduled_departures(nat, resolve_stops(nat, "Ausland"), LocalTime(20261110, 0), limit=5)
