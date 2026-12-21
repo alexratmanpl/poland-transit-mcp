@@ -2,7 +2,8 @@
 # "data-latest" release. Uses only the built-in GITHUB_TOKEN (no configured secrets) and never
 # commits data. The build jobs, which run third-party tools on third-party data, get a read-only token;
 # only the upload job, which runs no project code and no dependency, can write. The release itself is
-# created once by a maintainer:
+# created once by a maintainer, as a published prerelease and not as a draft (a draft is not visible to the build
+# jobs' read-only token, so "Start from the published file" would fail in every build job):
 #   gh release create data-latest --prerelease --title "City data (rolling)" --notes "See DATA-LICENSE.md"
 name: city-data
 on:

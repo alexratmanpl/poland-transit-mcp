@@ -80,6 +80,7 @@ def download(ids: list[str], directory: Path, base: str | None = None) -> list[s
             if e.code != 404:
                 raise
             log(f"could not download {cid}: {e} (not published there)")
+            e.close()  # the error holds the response: release its connection now, not at garbage collection
             not_found.append(cid)
             continue
         with response as r:
