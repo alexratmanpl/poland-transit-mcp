@@ -10,9 +10,13 @@ a public issue.
 poland-transit-mcp is a read-only MCP server with no accounts, no secrets and no write operations. Its one real
 trust boundary is **data files and upstream feeds**:
 
-- **City files are trusted input.** They are loaded into native code (SciPy, the optional Rust engine) and are
-  not checked against a checksum or signature. Build them yourself, or take them only from a source you control.
-  Walking graphs are validated before use: their structure, and their coordinates (within the city file's box
+- **City files are trusted input.** They are SQLite databases, loaded into native code (SciPy, the optional Rust
+  engine). With the project's `data-latest` release published, the server downloads a city file it is asked for
+  and does not have from that release over https (unless `--no-download` is given), as `download` does. Those
+  files are not checked against a checksum or signature, their unpacked size is not capped, and anyone with write
+  access to this repository can replace them. To take no file from the release, pass `--no-download` and use
+  files you built yourself (`poland-transit-mcp build <city> --download`, then `--data-dir` set to where they
+  are). Walking graphs are validated before use: their structure, and their coordinates (within the city file's box
   ± 0.5°, on the globe, a snapping grid of at most 4 million cells). So are timetables' stop numbers (from 0 to
   less than twice the number of stops plus 1000; stop patterns and foot transfers name only stops the file has),
   as the stop list's length is the largest of them. A city file is never loaded from the caller's
@@ -104,7 +108,8 @@ server's protection: code mode changes how a model uses the tools, not who can o
 
 From a source-only security review (no confirmed vulnerabilities). Contributions welcome:
 
-- No checksum or signature on downloaded city files, and no cap on the unpacked size.
+- No checksum or signature on downloaded city files, and no cap on the unpacked size. With the `data-latest`
+  release published, this applies to the default install, which downloads missing city files from that release.
 - `download` does not validate city ids and accepts non-HTTPS base URLs (operator-controlled input).
 - The OTLP endpoint is logged verbatim (strip credentials and query strings).
 - A race between `Timetable.day()`'s cache and the memory accounting (possible stale size; the budget is a soft
