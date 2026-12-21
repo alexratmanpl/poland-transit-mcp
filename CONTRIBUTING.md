@@ -12,7 +12,7 @@ uv run python scripts/smoke.py        # if you have city data built
 ```
 
 - Keep changes small and focused, with a test for each fix or feature.
-- Never commit data: `data/`, `*.sqlite`, `*.pbf`, `*.zip` and `.mcp.json` are gitignored for a reason.
+- Never commit built or downloaded data: `data/`, `*.sqlite`, `*.pbf`, `*.zip` and `.mcp.json` are gitignored for a reason. The one input kept in git is the Zakopane transcription in `data-inputs/zakopane/transcribe/` (see its README).
 - Changes to the search must give the same answers in Python and Rust (`scripts/compare_engines.py`).
 
 ## Changing the HTTP transport

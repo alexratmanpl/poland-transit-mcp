@@ -200,12 +200,12 @@ Kościelisko, Kuźnice and the road to Palenica Białczańska.
 - **Misprints:** 19 printed cells are clearly misprinted, for example "15:56" between 14:54 and 15:01, "20:52" between 22:50 and 22:54, or "7:9:38". They are left out, and the importer interpolates those stops. One trip loses its final stop this way. Every cell is listed in `data/raw/zakopane/Z-report.txt`.
 - **Run days:** taken from the printed legends. A trip runs on the union of its "runs" marks (Q, s, y, ł, n), or daily if it has none, minus its "does not run" marks (q, g). Mark "w" removes three stops from 1.07–31.08 and 24.12–06.01. Mark "&" (continues to the bus station on 24.12) has no printed times and is not modelled.
 - **Assumed validity:** the PDFs print no validity dates, so the feed covers 2026-11-15..2027-02-28. Every answer says the dates are assumed.
-- **Stop positions:** 73 stops.
-  - 52 are OpenStreetMap stops with the same or an equivalent name ("Dworzec st. 17" → "Rejon Dworca st. 17").
+- **Stop positions:** 72 stops.
+  - 51 are OpenStreetMap stops with the same or an equivalent name ("Dworzec st. 17" → "Rejon Dworca st. 17").
   - 5 are placed at the landmark they are named after, and are approximate.
   - 16 are placed on the named street between the neighbouring stops, in proportion to the timetable's minutes, and are estimated.
   - "Kasprusie ZCE" ends up on the same point as "Małe Żywczańskie".
-- **Result:** 9 lines, 213 trips, 4,534 stop times. The operator is shown as "Komunikacja miejska Zakopane (Gmina Miasto Zakopane)". TESKO runs the city lines: the town's page on city transport (read 2026-12-21) says the town entrusted city public transport to it.
+- **Result:** 9 lines, 213 trips, 4,534 stop times. The operator is shown as "Komunikacja miejska Zakopane (Gmina Miasto Zakopane)". TESKO runs the city lines: the town's page on city transport (<https://www.zakopane.pl/komunikacjamiejska/informacje-praktyczne>, read 2026-12-21) says the town entrusted city public transport to it.
 
 **Not included:** the county lines (10 scanned permits with no day types), the private minibuses
 (e.g. to Morskie Oko) and the TPN e-buses.

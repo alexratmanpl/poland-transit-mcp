@@ -2,7 +2,7 @@
 
 The **code** in this repository is MIT-licensed (see `LICENSE`). The **city data files**
 (`<city>.sqlite`, built by `poland-transit-mcp build` or, once published, attached to GitHub Releases) are a separate
-work with their own terms, described here. No data file is stored in this git repository.
+work with their own terms, described here. No built or downloaded data file is stored in this git repository; the one input kept here is the Zakopane transcription (`data-inputs/zakopane/transcribe/`, see the table below).
 
 ## City files: ODbL 1.0
 
