@@ -44,7 +44,7 @@ jobs:
         with:
           python-version: "3.13"
       - run: uv sync --locked --extra dev
-      # the SDK is upgraded together with the OpenTelemetry SDK: a newer mcp can require a newer opentelemetry-api than the locked SDK imports
-      - run: uv pip install --upgrade "mcp>=2,<3" opentelemetry-sdk
+      # only mcp moves (--upgrade would also move its dependencies, opentelemetry-api among them, past the version the locked opentelemetry-sdk pins)
+      - run: uv pip install --upgrade-package mcp "mcp>=2,<3"
       - run: uv pip show mcp | grep -i '^version'
       - run: uv run --no-sync pytest -q
