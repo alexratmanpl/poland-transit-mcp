@@ -205,7 +205,7 @@ Kościelisko, Kuźnice and the road to Palenica Białczańska.
   - 5 are placed at the landmark they are named after, and are approximate.
   - 16 are placed on the named street between the neighbouring stops, in proportion to the timetable's minutes, and are estimated.
   - "Kasprusie ZCE" ends up on the same point as "Małe Żywczańskie".
-- **Result:** 9 lines, 213 trips, 4,534 stop times. The operator is shown as "Komunikacja miejska Zakopane (Gmina Miasto Zakopane)". TESKO runs the city lines; the operator of lines 13 and 18 was not confirmed.
+- **Result:** 9 lines, 213 trips, 4,534 stop times. The operator is shown as "Komunikacja miejska Zakopane (Gmina Miasto Zakopane)". TESKO runs the city lines: the town's page on city transport (read 2026-12-21) says the town entrusted city public transport to it.
 
 **Not included:** the county lines (10 scanned permits with no day types), the private minibuses
 (e.g. to Morskie Oko) and the TPN e-buses.
