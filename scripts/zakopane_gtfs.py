@@ -6,7 +6,7 @@ before this script runs; it reads one of them and refuses to run if the other di
 
   python scripts/zakopane_gtfs.py [--data-dir data] [--start 2026-11-15] [--end 2027-02-28]
 
-Inputs (all under data/, none of them in git):
+Inputs (all under data/; the transcriptions are kept in git under data-inputs/zakopane/transcribe/ and copied here):
   raw/zakopane/transcribe/A/*.json, raw/zakopane/transcribe/B/*.json   the two transcriptions
   work/zakopane/hw.geojsonseq                                           street geometry (from the city build)
   cities/zakopane.sqlite                                                places (landmarks) from the city build

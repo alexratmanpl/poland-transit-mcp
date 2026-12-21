@@ -190,21 +190,22 @@ Map data comes from the `malopolskie` extract (the same file as Kraków), clippe
 Kościelisko, Kuźnice and the road to Palenica Białczańska.
 
 **Timetable source**
-- **City lines 10–18:** 9 PDFs on <https://www.zakopane.pl/komunikacjamiejska/rozklady-jazdy>, 2.2–4.3 MB each, retrieved 2026-11-15 19:45 UTC. Each page is a single 300-ppi image with no text layer, created 2026-09-29.
+- **City lines 10–18:** run by the town's municipal company, TESKO. 9 PDFs on <https://www.zakopane.pl/komunikacjamiejska/rozklady-jazdy>, 2.2–4.3 MB each, retrieved 2026-11-15 19:45 UTC. Each page is a single 300-ppi image with no text layer, created 2026-09-29.
 - **No other machine-readable timetable exists:** nothing in the Mobility Database or Transitland. The city's "Rozkład jazdy" page embeds rozkladzik.pl, a third-party site that was not checked.
-- **Terms:** timetables of a municipal service are public sector information, which everyone may re-use under the Act of 11 August 2021 on open data and the re-use of public sector information (Dz. U. 2023 poz. 1524). The zakopane.pl footer says "© Zakopane. Wszystkie prawa zastrzeżone." (all rights reserved) and states no re-use conditions; the town's BIP (public information bulletin) was not checked. The transcription is not published, so **no prebuilt Zakopane file with timetables is published** for now.
+- **Terms:** timetables of a municipal service are public sector information, which everyone may re-use under the Act of 11 August 2021 on open data and the re-use of public sector information (Dz. U. 2023 poz. 1524). The zakopane.pl footer says "© Zakopane. Wszystkie prawa zastrzeżone." (all rights reserved) and states no re-use conditions; the town's BIP (public information bulletin) was not checked. Credit: Gmina Miasto Zakopane.
+- **The transcription is in this repository**, in `data-inputs/zakopane/transcribe/` (folders `A` and `B`), and the `city-data` workflow builds the Zakopane file with its timetable from it.
 
 **How the timetable was made** (`scripts/zakopane_gtfs.py`)
 - **Two independent transcriptions:** two separate readers transcribed every page into JSON without seeing each other's work. Compared cell by cell, they agree on all **4,513** cells. The script refuses to run if they differ.
 - **Misprints:** 19 printed cells are clearly misprinted, for example "15:56" between 14:54 and 15:01, "20:52" between 22:50 and 22:54, or "7:9:38". They are left out, and the importer interpolates those stops. One trip loses its final stop this way. Every cell is listed in `data/raw/zakopane/Z-report.txt`.
 - **Run days:** taken from the printed legends. A trip runs on the union of its "runs" marks (Q, s, y, ł, n), or daily if it has none, minus its "does not run" marks (q, g). Mark "w" removes three stops from 1.07–31.08 and 24.12–06.01. Mark "&" (continues to the bus station on 24.12) has no printed times and is not modelled.
 - **Assumed validity:** the PDFs print no validity dates, so the feed covers 2026-11-15..2027-02-28. Every answer says the dates are assumed.
-- **Stop positions:** 73 stops.
-  - 52 are OpenStreetMap stops with the same or an equivalent name ("Dworzec st. 17" → "Rejon Dworca st. 17").
+- **Stop positions:** 72 stops.
+  - 51 are OpenStreetMap stops with the same or an equivalent name ("Dworzec st. 17" → "Rejon Dworca st. 17").
   - 5 are placed at the landmark they are named after, and are approximate.
   - 16 are placed on the named street between the neighbouring stops, in proportion to the timetable's minutes, and are estimated.
   - "Kasprusie ZCE" ends up on the same point as "Małe Żywczańskie".
-- **Result:** 9 lines, 213 trips, 4,534 stop times. The operator is shown as "Komunikacja miejska Zakopane (Gmina Miasto Zakopane)". TESKO runs the city lines; the operator of lines 13 and 18 was not confirmed.
+- **Result:** 9 lines, 213 trips, 4,534 stop times. The operator is shown as "Komunikacja miejska Zakopane (Gmina Miasto Zakopane)". TESKO runs the city lines: the town's page on city transport (<https://www.zakopane.pl/komunikacjamiejska/informacje-praktyczne>, read 2026-12-21) says the town entrusted city public transport to it.
 
 **Not included:** the county lines (10 scanned permits with no day types), the private minibuses
 (e.g. to Morskie Oko) and the TPN e-buses.

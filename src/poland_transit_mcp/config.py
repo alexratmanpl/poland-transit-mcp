@@ -194,7 +194,7 @@ CITIES: dict[str, CityConfig] = {
         notes=("Zakopane's timetables exist only as image PDFs. They were transcribed twice, independently, and the "
                "two readings agree on all 4,513 cells. The PDFs state no validity dates: the dates used are an "
                "assumption, so check the operator before travelling.",
-               "Of 73 stops, 52 are placed at OpenStreetMap stops, 5 at the landmark they are named after "
+               "Of 72 stops, most are placed at OpenStreetMap stops, 5 at the landmark they are named after "
                "(approximate) and 16 on the named street between the neighbouring stops (estimated).",
                "This project's transcription covers the town's lines 10–18, not the county lines or the private "
                "minibuses (e.g. to Morskie Oko). Trains and FlixBus coaches are in the national layer \"poland\" "

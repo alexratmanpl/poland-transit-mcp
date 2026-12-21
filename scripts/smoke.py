@@ -5,7 +5,7 @@
   uv run python scripts/smoke.py --memory-budget 700 --data-dir /path/to/cities
 
 For each city it lists the tools once, then asks find_places for two stops and plans a trip between them.
-A city without timetables (a Zakopane file built from this repository) gets a walk_route between two places
+A city without timetables (Zakopane built without `scripts/zakopane_gtfs.py`) gets a walk_route between two places
 instead. With `poland` and two cities it also plans one trip between the cities. It prints the search engine in use
 (`rust` needs the engine built: `uv sync --extra fast`), and exits 0 only if every call answered.
 Nothing is written. Cold calls load a city into memory (0.3-2 s, up to 4.5 s on slower machines); repeats take tens of milliseconds.

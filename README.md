@@ -87,6 +87,7 @@ Arguments, declared answer fields, errors and answer sizes: **[docs/TOOLS.md](do
 ## Licence and credits
 
 Code: MIT. City files: ODbL 1.0 (© OpenStreetMap contributors) for the map, and each timetable keeps its publisher's
-terms; Zakopane's timetable and `poland` are not cleared for redistribution ([DATA-LICENSE.md](DATA-LICENSE.md)).
+terms; `poland` is not cleared for redistribution. Zakopane's timetable is this project's transcription of the town's
+PDF timetables, credited to Gmina Miasto Zakopane ([DATA-LICENSE.md](DATA-LICENSE.md)).
 Timetables from the cities' transport authorities, PKP PLK, Koleje Mazowieckie and FlixBus; GTFS conversions by
 Mikołaj Kuranowski ([full credits](SOURCES.md#credits-at-a-glance)).
