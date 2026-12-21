@@ -1,5 +1,6 @@
 # Rebuild (weekly once the data-latest release exists; manual until then) of the city files in the matrix below, attached to the
-# "data-latest" release. Uses only the built-in GITHUB_TOKEN (no configured secrets) and never
+# "data-latest" release, each with <city>.sqlite.gz.sha256 beside it (see the upload job). Uses only the built-in
+# GITHUB_TOKEN (no configured secrets) and never
 # commits data. The build jobs, which run third-party tools on third-party data, get a read-only token;
 # only the upload job, which runs no project code and no dependency, can write. The release itself is
 # created once by a maintainer, as a published prerelease and not as a draft (a draft is not visible to the build
