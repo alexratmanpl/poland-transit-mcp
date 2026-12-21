@@ -3,9 +3,9 @@
 `poland-transit-mcp build ID --datasets FILE` (or POLAND_TRANSIT_DATASETS=FILE) builds a data set that is not in
 config.py, e.g. another country's trains as a second national layer. The file is JSON:
 
-    {"datasets": [{"id": "testland", "name": "Testland: trains", "kind": "national", "timezone": "Europe/Prague",
+    {"datasets": [{"id": "cz", "name": "Czechia: trains", "kind": "national", "timezone": "Europe/Prague",
                    "bbox": [48.5, 12.0, 51.1, 18.9],
-                   "feeds": [{"key": "RAIL", "name": "...", "url": "https://...", "licence": "...", "attribution": "..."}],
+                   "feeds": [{"key": "CZ", "name": "...", "url": "https://...", "licence": "...", "attribution": "..."}],
                    "notes": ["..."]}]}
 
 Keys are the fields of CityConfig and Feed (config.py), with the same types; `kind` is "city" (needs `osm_region`,
