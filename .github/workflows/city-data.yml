@@ -22,7 +22,8 @@ jobs:
       matrix:
         # every city of config.py (the national layer, poland, is not built here). warszawa: mkuran.pl's conversion
         # of ZTM Warszawa's data, published with ZTM's conditions (DATA-LICENSE.md). zakopane: the timetable of the
-        # town's lines 10-18 is made from this project's transcription in data-inputs/zakopane/ (step below)
+        # town's lines 10-18 is made from this project's transcription in data-inputs/zakopane/ (step below).
+        # The upload job keeps the same list ("cities=" in its script): change both together
         city: [gdansk, krakow, wroclaw, poznan, torun, lublin, katowice, zakopane, warszawa]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
