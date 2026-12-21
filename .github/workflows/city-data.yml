@@ -6,6 +6,9 @@
 # created once by a maintainer, as a published prerelease and not as a draft (a draft is not visible to the build
 # jobs' read-only token, so "Start from the published file" would fail in every build job):
 #   gh release create data-latest --prerelease --title "City data (rolling)" --notes "See DATA-LICENSE.md"
+# Create it empty, then rehearse: a manual run attaches nothing unless "publish" is ticked. It builds and checks every
+# city and runs the upload job's own checks, and the built files can be downloaded from the run for 3 days. An empty
+# release changes nothing for a client: a missing file is a 404 with or without the release.
 # What data-latest may hold, and when a build needs a new tag instead: DECISIONS.md, "Published city files".
 name: city-data
 on:
@@ -13,6 +16,11 @@ on:
   # schedule:
   #   - cron: '17 3 * * 1'   # Mondays 03:17 UTC
   workflow_dispatch:
+    inputs:
+      publish:
+        description: "Attach the built files to data-latest (off: a rehearsal, nothing is attached)"
+        type: boolean
+        default: false
 permissions:
   contents: read
 concurrency: city-data
@@ -50,6 +58,7 @@ jobs:
           uv run python scripts/zakopane_gtfs.py
           rm -f data/cities/zakopane.sqlite data/cities/zakopane.sqlite.rejected
       - name: Start from the published file
+        id: published
         # the build compares its new file with this one and refuses a worse one (exit code 3), so the upload below
         # never replaces a good file with one that lost a timetable; none is published yet on the first run. Only a
         # release without this city's file counts as "nothing to compare with": any other failure (the release
@@ -68,6 +77,7 @@ jobs:
           if grep -qxF -- "$CITY.sqlite.gz" <<<"$names"; then  # no pipe: a long listing cannot fail it under pipefail
             gh release download data-latest -p "$CITY.sqlite.gz" -D data/cities
             gunzip -f "data/cities/$CITY.sqlite.gz"
+            echo "found=yes" >> "$GITHUB_OUTPUT"
           else
             echo "no published $CITY.sqlite: nothing to compare with"
           fi
@@ -86,6 +96,14 @@ jobs:
               print(f"::error::{m['error_count']} tool errors; timetables but no transit itinerary: {no_transit}")
               sys.exit(1)
           EOF
+      - name: Check the timetables
+        # the check above passes a file without a timetable, and one whose timetable has ended (it asks for the first
+        # valid day). A city's first published file must have every timetable; later, one dead feed does not keep the
+        # city's other timetables from being refreshed (the rule and its reasons: scripts/check_feeds.py)
+        env:
+          CITY: ${{ matrix.city }}
+          PUBLISHED: ${{ steps.published.outputs.found }}
+        run: uv run python scripts/check_feeds.py "data/cities/$CITY.sqlite" ${PUBLISHED:+--published}
       - run: gzip -9 -c data/cities/${{ matrix.city }}.sqlite > ${{ matrix.city }}.sqlite.gz
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
         with:
@@ -93,8 +111,15 @@ jobs:
           path: ${{ matrix.city }}.sqlite.gz
           if-no-files-found: error
           retention-days: 3
-  # Attaches every city that built and passed its check, when two or more did; a city whose build failed keeps its
-  # published file. Only <city>.sqlite.gz from the artifact city-<city>, for a city of the list below, is attached;
+      - name: No timetable is missing or ended
+        # after the artifact: the upload job still attaches this file, and the red job says that a feed needs a look
+        env:
+          CITY: ${{ matrix.city }}
+        run: uv run python scripts/check_feeds.py "data/cities/$CITY.sqlite"
+  # Attaches every city that built and passed its checks, when two or more did; a city whose build failed before
+  # its artifact keeps its published file (the last step of a build job can fail after it: that file is attached).
+  # A manual run without "publish" does everything here except the upload itself.
+  # Only <city>.sqlite.gz from the artifact city-<city>, for a city of the list below, is attached;
   # any other file stops the whole upload before anything is attached. When only one city built, nothing is
   # attached: download-artifact unpacks a lone matching artifact into out/ without its folder, so the file is no
   # longer tied to its artifact's name, and the upload stops with an error saying so.
@@ -119,6 +144,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
+          PUBLISH: ${{ github.event_name == 'schedule' || inputs.publish }}  # only "true" attaches anything
         run: |
           if ! gh release view data-latest > /dev/null 2>&1; then
             echo "::error::Release 'data-latest' does not exist. A maintainer creates it once (see the comment at the top of this file)."
@@ -189,10 +215,16 @@ jobs:
             rows+=("| ${name%.sqlite.gz} | $hash | $((size)) |")
             sums+=("sums/$name.sha256")
           done
-          gh release upload data-latest "${files[@]}" "${sums[@]}" --clobber
+          if [ "$PUBLISH" = true ]; then
+            gh release upload data-latest "${files[@]}" "${sums[@]}" --clobber
+            title="Attached to data-latest"
+          else
+            echo "::notice::a rehearsal: nothing was attached (tick \"publish\" to attach the files)"
+            title="Rehearsal: built and checked, not attached"
+          fi
           # written only once the upload has returned
           {
-            echo "### Attached to data-latest"
+            echo "### $title"
             echo "| city | sha256 | bytes |"
             echo "| --- | --- | --- |"
             printf '%s\n' "${rows[@]}"
