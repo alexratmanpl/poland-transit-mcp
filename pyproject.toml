@@ -51,6 +51,10 @@ build-backend = "hatchling.build"
 [tool.hatch.build.targets.wheel]
 packages = ["src/poland_transit_mcp"]
 
+# the Zakopane transcription (data-inputs/) is an input of the city-data workflow, not of the package
+[tool.hatch.build.targets.sdist]
+exclude = ["/data-inputs"]
+
 # While poland-transit-mcp-engine is not on PyPI, uv takes it from engine/ (built with the Rust toolchain
 # only when the `fast` extra is requested). PyPI installs ignore this; uv installs from git or a local path
 # build the engine from engine/ (needs Rust).
