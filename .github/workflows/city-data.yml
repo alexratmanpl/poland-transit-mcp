@@ -47,16 +47,25 @@ jobs:
           rm -f data/cities/zakopane.sqlite data/cities/zakopane.sqlite.rejected
       - name: Start from the published file
         # the build compares its new file with this one and refuses a worse one (exit code 3), so the upload below
-        # never replaces a good file with one that lost a timetable; none is published yet on the first run
+        # never replaces a good file with one that lost a timetable; none is published yet on the first run. Only a
+        # release without this city's file counts as "nothing to compare with": any other failure (the release
+        # missing or unreadable, a network error, a failed download) fails the step, so the comparison is never
+        # skipped silently
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
+          CITY: ${{ matrix.city }}
         run: |
           mkdir -p data/cities
-          if gh release download data-latest -p "${{ matrix.city }}.sqlite.gz" -D data/cities 2>/dev/null; then
-            gunzip -f "data/cities/${{ matrix.city }}.sqlite.gz"
+          if ! names=$(gh release view data-latest --json assets --jq '.assets[].name'); then
+            echo "::error::could not read the assets of the data-latest release"
+            exit 1
+          fi
+          if printf '%s\n' "$names" | grep -qxF "$CITY.sqlite.gz"; then
+            gh release download data-latest -p "$CITY.sqlite.gz" -D data/cities
+            gunzip -f "data/cities/$CITY.sqlite.gz"
           else
-            echo "no published ${{ matrix.city }}.sqlite: nothing to compare with"
+            echo "no published $CITY.sqlite: nothing to compare with"
           fi
       - run: uv run poland-transit-mcp build ${{ matrix.city }} --download
       - name: Check the build
@@ -81,6 +90,8 @@ jobs:
           if-no-files-found: error
           retention-days: 3
   # Attaches every city that built and passed its check; a city whose build failed keeps its published file.
+  # Only <city>.sqlite.gz from the artifact city-<city>, for a city of the list below, is attached; any other file
+  # stops the whole upload before anything is attached.
   upload:
     needs: build
     if: ${{ !cancelled() }}
@@ -92,8 +103,7 @@ jobs:
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333  # v8.0.2
         with:
           pattern: city-*
-          path: out
-          merge-multiple: true
+          path: out  # each artifact in a folder of its own, out/<artifact name>/ (no merge-multiple)
       - name: Attach to the data-latest release
         env:
           GH_TOKEN: ${{ github.token }}
@@ -103,8 +113,40 @@ jobs:
             echo "::error::Release 'data-latest' does not exist. A maintainer creates it once (see the comment at the top of this file)."
             exit 1
           fi
-          shopt -s nullglob
-          files=(out/*.sqlite.gz)
+          # the cities of the build job's matrix: keep this list the same as that one
+          cities="gdansk krakow wroclaw poznan torun lublin katowice zakopane warszawa"
+          shopt -s nullglob dotglob
+          files=()
+          bad=0
+          for entry in out/*; do
+            name=${entry#out/}
+            city=${name#city-}
+            listed=no
+            for c in $cities; do
+              if [ "$city" = "$c" ]; then listed=yes; fi
+            done
+            if [ "$name" != "city-$city" ] || [ "$listed" != yes ] || [ -L "$entry" ] || [ ! -d "$entry" ]; then
+              echo "::error::unexpected entry among the artifacts: $name"
+              bad=1
+              continue
+            fi
+            inside=("$entry"/*)
+            if [ ${#inside[@]} -ne 1 ] || [ "${inside[0]}" != "$entry/$city.sqlite.gz" ] || [ -L "${inside[0]}" ] || [ ! -f "${inside[0]}" ]; then
+              echo "::error::the artifact $name must hold $city.sqlite.gz alone, as a file; it holds: ${inside[*]#"$entry"/}"
+              bad=1
+              continue
+            fi
+            files+=("${inside[0]}")
+          done
+          if [ "$bad" -ne 0 ]; then
+            echo "::error::unexpected files: nothing was attached"
+            exit 1
+          fi
+          for c in $cities; do
+            if [ ! -e "out/city-$c" ]; then
+              echo "::warning::no file for $c (its build failed or was skipped): its published file stays"
+            fi
+          done
           if [ ${#files[@]} -eq 0 ]; then
             echo "::error::no city built"
             exit 1
