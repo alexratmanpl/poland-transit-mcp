@@ -94,7 +94,8 @@ class Release:
 
     def save(self, assets: list[dict]) -> None:
         last = max((x["id"] for x in assets), default=0)  # ids stay unique from one run to the next
-        (self.folder / "state.json").write_text(json.dumps({"n": 0, "next": last, "assets": assets}))
+        old = self.state() if (self.folder / "state.json").exists() else {}
+        (self.folder / "state.json").write_text(json.dumps({**old, "n": 0, "next": last, "assets": assets}))
 
     def state(self) -> dict:
         return json.loads((self.folder / "state.json").read_text())
@@ -308,6 +309,38 @@ def test_settings_that_the_scripts_rely_on():
     assert "\nconcurrency: city-data\n" in build  # never two runs replacing files at once
     assert "fail-fast: false\n" in build and "if: ${{ !cancelled() }}\n" in upload  # one failed city does not stop the others
     assert "      contents: write" in upload and "actions/checkout" not in upload
+
+
+def test_the_schedule_is_on_and_a_failed_scheduled_run_is_reported():
+    text = WORKFLOW.read_text(encoding="utf-8")
+    assert re.search(r"^on:\n  schedule:\n    - cron: '\d+ \d+ \* \* 1,4'", text, re.MULTILINE)
+    alarm = text.split("\n  alarm:\n", 1)[1]
+    assert "needs: [build, upload]\n" in alarm and "    permissions:\n      issues: write\n" in alarm
+    assert ("if: ${{ always() && github.event_name == 'schedule' && "
+            "(needs.build.result != 'success' || needs.upload.result != 'success') }}\n") in alarm
+
+
+def test_an_alarm_that_cannot_read_the_issues_fails(tmp_path):
+    release = Release(tmp_path)
+    code, _ = release.run(script_of("Report the failed run in an issue"), tmp_path, 1, "before", TITLE="T", BUILD="failure", UPLOAD="success")
+    assert code != 0 and "said" not in release.state()
+
+
+@pytest.mark.parametrize("issues, said", [
+    ([], ["create", "--title", "T"]),
+    ([{"number": 7, "title": "T, but another"}], ["create", "--title", "T"]),
+    ([{"number": 7, "title": "another"}, {"number": 9, "title": "T"}], ["comment", "9"]),
+])
+def test_a_failed_scheduled_run_opens_one_issue_and_then_comments_on_it(tmp_path, issues, said):
+    release = Release(tmp_path)
+    state = release.state()
+    (tmp_path / "state.json").write_text(json.dumps({**state, "issues": issues}))
+    code, out = release.run(script_of("Report the failed run in an issue"), tmp_path, TITLE="T", BUILD="failure", UPLOAD="success")
+    assert code == 0, out
+    assert release.state()["said"][:len(said)] == said
+    assert "gh issue list --app github-actions " in script_of("Report the failed run in an issue")  # not an outsider's issue
+    body = release.state()["said"][-1]
+    assert "Builds: failure. Upload: success." in body and "https://example.org/o/r/actions/runs/1" in body
 
 
 def test_a_published_file_says_which_release_it_is_from():

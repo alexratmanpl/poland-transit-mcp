@@ -236,7 +236,7 @@ uv run python scripts/measure.py --cities gdansk --trips 50    # Linux only: it 
 - **Git:** never commit `data/`, `.venv/`, `.mcp.json`, `*.sqlite`, `*.pbf`, `*.zip` (all gitignored). Open PRs
   against the default branch.
 - **CI:** `test.yml` (Python 3.11/3.13, with and without the engine), `release.yml` (both packages; engine wheels for every platform only when
-  PyPI does not have that engine version yet, or when the "engine" input is ticked; PyPI publish is manual), `city-data.yml` (data build; manual until the `data-latest` release exists, then weekly; a manual run is a rehearsal that attaches nothing unless its "publish" input is ticked, and it needs the release to exist, empty is enough).
+  PyPI does not have that engine version yet, or when the "engine" input is ticked; PyPI publish is manual), `city-data.yml` (builds the city files and attaches them to the `data-latest` release on Mondays and Thursdays; a scheduled run with anything red is reported in an issue; a manual run is a rehearsal that attaches nothing unless it runs on `main` with its "publish" input ticked).
 - **Security posture:** read-only tools; data files and upstream feeds are the one trust boundary
   (so: do not point `--from` / `POLAND_TRANSIT_DATA_URL` at untrusted hosts, and do not load city files you
   did not build). Do not widen `--http` beyond loopback.
