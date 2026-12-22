@@ -34,7 +34,8 @@ def test_the_server_is_built_with_the_locked_build_backend():
 def test_publishing_needs_every_engine_job_when_the_engine_is_built():
     condition = " ".join(TEXT.split("\n  publish:\n", 1)[1].split("needs: [", 1)[0].split())
     jobs = " && ".join(f"needs.{j}.result == 'success'" for j in ("linux", "macos", "windows", "sdist"))
-    assert f"(needs.engine.outputs.build != 'true' || ({jobs}))" in condition
+    assert f"(needs.engine.outputs.build == 'false' || ({jobs}))" in condition
+    assert "needs.server.outputs.artifact != ''" in condition  # with no id the action downloads every artifact
 
 
 @pytest.mark.parametrize("files, engine, ok", [

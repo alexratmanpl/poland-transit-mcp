@@ -209,7 +209,8 @@ jobs:
     if: >-
       !failure() && !cancelled()
       && needs.server.result == 'success' && needs.check.result == 'success'
-      && (needs.engine.outputs.build != 'true'
+      && needs.server.outputs.artifact != ''
+      && (needs.engine.outputs.build == 'false'
           || (needs.linux.result == 'success' && needs.macos.result == 'success'
               && needs.windows.result == 'success' && needs.sdist.result == 'success'))
       && github.event_name == 'workflow_dispatch' && inputs.publish && startsWith(github.ref, 'refs/tags/v')
