@@ -9,6 +9,7 @@
 from __future__ import annotations
 
 import argparse
+import contextlib
 import gzip
 import os
 import sqlite3
@@ -29,7 +30,8 @@ from . import (
 from .build.safeguard import day
 from .city import City
 from .config import CITIES
-from .release_files import CHANNEL, MAX_UNPACKED, ended, read_meta, refusal
+from .release_files import CHANNEL, MAX_UNPACKED, ended, no_better, read_meta, unusable
+from .text import quoted
 from .timeutil import now_local
 from .web import DEFAULT_MAX_CONNECTIONS, KEEP_ALIVE_S
 
@@ -37,7 +39,9 @@ DEFAULT_DATA_URL = "https://github.com/alexratmanpl/poland-transit-mcp/releases/
 
 
 def log(*a) -> None:
-    print("[poland-transit-mcp]", *a, file=sys.stderr, flush=True)
+    """One line on stderr. Names from files and errors from the network can hold control characters: none gets through."""
+    line = "".join(c if c.isprintable() else " " for c in " ".join(map(str, a)))
+    print("[poland-transit-mcp]", line, file=sys.stderr, flush=True)
 
 
 def data_dir(explicit: str | None) -> Path:
@@ -77,6 +81,10 @@ def today_local():
     return day(now_local().date)
 
 
+def from_release(path: Path) -> bool:
+    return (read_meta(path) or {}).get("channel") == CHANNEL
+
+
 def published_at(response) -> tuple[float, float] | None:
     """The answer's Last-Modified as os.utime takes it, or None (which os.utime reads as now)."""
     try:
@@ -88,10 +96,15 @@ def published_at(response) -> tuple[float, float] | None:
 
 def fetch(response, cid: str, directory: Path, old: Path | None = None) -> str | None:
     """Unpacks a city file into a new temporary file beside its target (created exclusively, so a planted file or link
-    there is never written through). It replaces the target only when it is complete and passes `refusal`, and is
-    deleted otherwise. Returns why it was refused, or None when it is in place. The target, new or kept, gets the time
-    of the published file (Last-Modified), so that renew_ended asks only for a later one."""
+    there is never written through). It replaces the target only when it is complete, a file of that city and, when it
+    renews `old`, better than that one; it is deleted otherwise. Returns why it was refused, or None when it is in
+    place. The target, new or kept, gets the time of the published file (Last-Modified), so that renew_ended asks only
+    for a later one."""
     directory.mkdir(parents=True, exist_ok=True)  # only once the server has answered: a failed fetch leaves nothing behind
+    for left in directory.glob(f".{cid}.*.part"):  # of a server that was killed while it downloaded
+        with contextlib.suppress(OSError):
+            if time.time() - left.stat().st_mtime > 2 * DOWNLOAD_DEADLINE_S:
+                left.unlink()
     # not named *.sqlite: a leftover is never loaded as a city
     fd, part = tempfile.mkstemp(dir=directory, prefix=f".{cid}.", suffix=".part")
     try:
@@ -105,12 +118,17 @@ def fetch(response, cid: str, directory: Path, old: Path | None = None) -> str |
                 if size > MAX_UNPACKED:
                     return f"it unpacks to more than {MAX_UNPACKED >> 30} GiB"
                 out.write(chunk)
-        why = refusal(cid, Path(part), old, today_local())
+        if why := unusable(cid, Path(part)):
+            return why
         published = published_at(response)
+        if old:
+            if not from_release(old):
+                return "you have replaced it meanwhile"
+            why = no_better(Path(part), old, today_local())
         if why is None:
             os.utime(part, published)
             os.replace(part, directory / f"{cid}.sqlite")
-        elif old:
+        else:
             os.utime(old, published)
         return why
     finally:
@@ -160,9 +178,9 @@ def renew_ended(ids: list[str], directory: Path, ask: bool) -> None:
     for cid, path in sorted(files.items(), key=lambda f: f[1].stat().st_size):  # a large file must not starve the others
         meta = read_meta(path)
         over = ended(meta["feeds"], today_local()) if meta else []
-        if not over:
+        if not over or meta.get("city") != cid:  # City.open refuses a file of another city
             continue
-        what = f"{cid}: the timetable of {', '.join(str(f.get('name') or f['key']) for f in over)} has ended"
+        what = f"{cid}: the timetable of {', '.join(quoted(f.get('name') or f['key']) for f in over)} has ended"
         if meta.get("channel") != CHANNEL:
             log(f"{what}. This file is not from the data release, so it is not replaced: build it again")
             continue
@@ -180,7 +198,7 @@ def renew_ended(ids: list[str], directory: Path, ask: bool) -> None:
             e.close()
             why = "there is no newer one yet" if e.code == 304 else f"HTTP {e.code}"
         except Exception as e:  # noqa: BLE001 - no network, or Windows with the file open in another server
-            log(f"{what}, and the new file could not be fetched ({e}{net.tls_note(e)}); {by_hand}")
+            log(f"{what}, and the new file could not be fetched ({str(e)[:200]}{net.tls_note(e)}); {by_hand}")
             # one wait for a network that is not there, not one for each city
             ask = ask and not isinstance(e, (urllib.error.URLError, TimeoutError, ConnectionError))
             continue

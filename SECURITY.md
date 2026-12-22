@@ -33,7 +33,7 @@ trust boundary is **data files and upstream feeds**:
   whole download has a deadline (30 minutes for a city file). A city file is unpacked into a new temporary file of
   its own (at most 1 GiB), which replaces the old file only when it is complete, a readable city file of the id asked
   for and in a format this version reads. When a downloaded file's timetable has ended, the server asks the release at
-  start for a newer one; that request carries the file's time (`If-Modified-Since`) and nothing about the user.
+  start for a newer one; that request carries the file's time (`If-Modified-Since`) and the city's id, as the first download did.
 - **`--http` has no authentication.** It binds to `127.0.0.1` by default, and any local process can call the tools.
   `--host` (or `POLAND_TRANSIT_HOST`) binds another address, for a container behind a gateway: do that only on a
   network nothing untrusted can reach. On every loopback address (`127.0.0.1`, `127.0.0.2`, `127.1`, `::1`,

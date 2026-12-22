@@ -44,8 +44,8 @@ def current(feeds: list[dict], today: date) -> int:
     return sum(f.get("status") == "ok" for f in feeds) - len(ended(feeds, today))
 
 
-def refusal(city: str, new: Path, old: Path | None, today: date) -> str | None:
-    """Why a downloaded file must not be used, or None. With `old`, it must also be better than that file."""
+def unusable(city: str, new: Path) -> str | None:
+    """Why a downloaded file cannot be the city's file, or None."""
     meta = read_meta(new)
     if meta is None:
         return "it is not a readable city file"
@@ -53,11 +53,14 @@ def refusal(city: str, new: Path, old: Path | None, today: date) -> str | None:
         return "it is another city's file"
     if meta.get("schema_version") not in FORMATS:
         return "its format is not one this version reads: upgrade poland-transit-mcp"
-    before = read_meta(old) if old else None
-    if before is None:
-        return None
-    if worse_feeds(before["feeds"], meta["feeds"], today):
+    return None
+
+
+def no_better(new: Path, old: Path, today: date) -> str | None:
+    """Why a usable downloaded file must not replace the one in use, or None."""
+    feeds, before = read_meta(new)["feeds"], read_meta(old)["feeds"]
+    if worse_feeds(before, feeds, today):
         return "it lost a timetable that the file in use still has"
-    if current(meta["feeds"], today) <= current(before["feeds"], today):
+    if current(feeds, today) <= current(before, today):
         return "it has no more current timetables than the file in use"
     return None

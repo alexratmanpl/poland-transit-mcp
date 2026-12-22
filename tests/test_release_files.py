@@ -74,7 +74,7 @@ def test_a_file_from_the_release_is_replaced_once_its_timetable_has_ended(tmp_pa
     (city, since), = release.asked
     assert city == "gdansk" and parsedate_to_datetime(since).timestamp() == OLD_TIME
     assert path.stat().st_mtime == PUBLISHED  # not this machine's clock, which may be wrong
-    assert "gdansk: the timetable of G buses has ended: replaced by the newly published file" in capsys.readouterr().err
+    assert 'gdansk: the timetable of "G buses" has ended: replaced by the newly published file' in capsys.readouterr().err
     cli.renew_ended(["gdansk"], tmp_path, ask=True)
     assert len(release.asked) == 1  # it is current now: no request
 
@@ -99,26 +99,27 @@ def test_the_user_is_told_when_nothing_is_fetched(tmp_path, release, capsys):
     cli.renew_ended(["gdansk", "torun"], tmp_path, ask=False)
     err = capsys.readouterr().err
     assert release.asked == [] and f"poland-transit-mcp download gdansk --data-dir {tmp_path}" in err
-    assert "torun: the timetable of G buses has ended. This file is not from the data release" in err
+    assert 'torun: the timetable of "G buses" has ended. This file is not from the data release' in err
 
 
-@pytest.mark.parametrize("published, says", [
-    (published_file("gdansk", OVER), "no more current timetables"),
-    (published_file("gdansk", feed(status="missing")), "no more current timetables"),
-    (published_file("krakow", FRESH), "another city's file"),
-    (published_file("gdansk", FRESH, schema="2"), "upgrade poland-transit-mcp"),
-    (published_file("gdansk", meta={"feeds": "{"}), "not a readable city file"),
-    (gzip.compress(b""), "not a readable city file"),
-    (gzip.compress(b"<html>busy</html>" * 100), "not a readable city file"),
+@pytest.mark.parametrize("published, says, seen", [
+    (published_file("gdansk", OVER), "no more current timetables", True),
+    (published_file("gdansk", feed(status="missing")), "no more current timetables", True),
+    (published_file("krakow", FRESH), "another city's file", False),
+    (published_file("gdansk", FRESH, schema="2"), "upgrade poland-transit-mcp", False),
+    (published_file("gdansk", meta={"feeds": "{"}), "not a readable city file", False),
+    (gzip.compress(b""), "not a readable city file", False),
+    (gzip.compress(b"<html>busy</html>" * 100), "not a readable city file", False),
 ], ids=["ended too", "no timetable", "another city", "newer format", "broken record", "empty", "a web page"])
-def test_a_published_file_that_is_not_better_is_refused_and_asked_for_once(tmp_path, release, capsys, published, says):
+def test_a_published_file_that_is_not_better_is_refused(tmp_path, release, capsys, published, says, seen):
     path = on_disk(tmp_path, "gdansk", OVER)
     before = path.read_bytes()
     release["gdansk"] = published
     cli.renew_ended(["gdansk"], tmp_path, ask=True)
     assert path.read_bytes() == before and names(tmp_path) == ["gdansk.sqlite"]
     assert "kept, as" in (err := capsys.readouterr().err) and says in err
-    assert path.stat().st_mtime == PUBLISHED  # the next start asks only for a file published after this one
+    # after a real file of the city, the next start asks only for one published later; after anything else, again
+    assert path.stat().st_mtime == (PUBLISHED if seen else OLD_TIME)
 
 
 def test_a_city_with_several_timetables_is_renewed_only_when_none_is_lost(tmp_path, release, capsys):
@@ -162,6 +163,44 @@ def test_a_file_open_in_another_server_on_windows_does_not_stop_the_other_renewa
     cli.renew_ended(["gdansk", "torun"], tmp_path, ask=True)
     assert [release_files.read_meta(p)["feeds"] for p in paths] == [[OVER], [FRESH]]
     assert names(tmp_path) == ["gdansk.sqlite", "torun.sqlite"] and "cannot access the file" in capsys.readouterr().err
+
+
+def test_a_build_that_ends_during_a_renewal_is_kept(tmp_path, release, monkeypatch, capsys):
+    path = on_disk(tmp_path, "gdansk", OVER)
+    release["gdansk"] = published_file("gdansk", FRESH)
+    answer = net._open
+
+    def build_meanwhile(request, timeout):
+        on_disk(tmp_path, "gdansk", OVER, channel=None)
+        return answer(request, timeout)
+    monkeypatch.setattr(net, "_open", build_meanwhile)
+    cli.renew_ended(["gdansk"], tmp_path, ask=True)
+    assert "channel" not in release_files.read_meta(path) and path.stat().st_mtime == OLD_TIME
+    assert "you have replaced it meanwhile" in capsys.readouterr().err
+
+
+def test_a_file_under_another_name_is_not_asked_for(tmp_path, release):
+    on_disk(tmp_path, "gdansk", OVER).rename(tmp_path / "my-trip-home.sqlite")
+    cli.renew_ended(["my-trip-home"], tmp_path, ask=True)
+    assert release.asked == []
+
+
+def test_what_a_killed_download_left_is_removed_and_a_running_one_is_not(tmp_path, release):
+    release["gdansk"] = published_file("gdansk", FRESH)
+    left, running, other = (tmp_path / n for n in (".gdansk.a.part", ".gdansk.b.part", ".torun.a.part"))
+    for p in (left, running, other):
+        p.write_bytes(b"x")
+    os.utime(left, (OLD_TIME, OLD_TIME))
+    os.utime(other, (OLD_TIME, OLD_TIME))
+    cli.download(["gdansk"], tmp_path)
+    assert names(tmp_path) == [".gdansk.b.part", ".torun.a.part", "gdansk.sqlite"]
+
+
+def test_control_characters_do_not_reach_the_log(tmp_path, capsys):
+    on_disk(tmp_path, "gdansk", {**OVER, "name": "a\x1b[2Jb\r\nc" + "x" * 5000})
+    cli.renew_ended(["gdansk"], tmp_path, ask=False)
+    err = capsys.readouterr().err
+    assert err.count("\n") == 1 and "\x1b" not in err and "\r" not in err and len(err) < 500
 
 
 def test_the_smallest_file_is_renewed_first(tmp_path, release):
