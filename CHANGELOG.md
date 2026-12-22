@@ -2,7 +2,7 @@
 
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Versions follow [Semantic Versioning](https://semver.org/).
 
-## Unreleased
+## 0.5.8 - 2026-12-22
 
 ### Security
 - **`--http` refuses a request over 64 kB.** The limit was the MCP SDK's 4 MB; the largest valid call is under 50 kB.
