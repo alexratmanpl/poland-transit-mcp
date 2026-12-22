@@ -164,7 +164,7 @@ def renew_ended(ids: list[str], directory: Path, ask: bool) -> None:
             continue
         what = f"{cid}: the timetable of {', '.join(str(f.get('name') or f['key']) for f in over)} has ended"
         if meta.get("channel") != CHANNEL:
-            log(f"{what}. You built this file, so it is not replaced: build it again")
+            log(f"{what}. This file is not from the data release, so it is not replaced: build it again")
             continue
         by_hand = f"to fetch it yourself: poland-transit-mcp download {cid} --data-dir {directory}"
         left = end - time.monotonic()

@@ -99,7 +99,7 @@ def test_the_user_is_told_when_nothing_is_fetched(tmp_path, release, capsys):
     cli.renew_ended(["gdansk", "torun"], tmp_path, ask=False)
     err = capsys.readouterr().err
     assert release.asked == [] and f"poland-transit-mcp download gdansk --data-dir {tmp_path}" in err
-    assert "torun: the timetable of G buses has ended. You built this file" in err
+    assert "torun: the timetable of G buses has ended. This file is not from the data release" in err
 
 
 @pytest.mark.parametrize("published, says", [
