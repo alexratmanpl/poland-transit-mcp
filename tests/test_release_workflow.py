@@ -50,9 +50,26 @@ def test_an_incomplete_release_is_stopped_before_the_upload(tmp_path, files, eng
         pytest.skip("needs bash")
     script = TEXT.split("- name: The tag matches the server's version, and a built engine is complete\n", 1)[1]
     script = textwrap.dedent(script.split("        run: |\n", 1)[1].split("\n      - uses:", 1)[0])
-    (tmp_path / "dist").mkdir()
-    for name in files:
-        (tmp_path / "dist" / name).touch()
+    for name in files:  # the server's package and the engine's files are downloaded to different folders
+        folder = tmp_path / ("engine-dist" if "engine" in name else "dist")
+        folder.mkdir(exist_ok=True)
+        (folder / name).touch()
+    (tmp_path / "dist").mkdir(exist_ok=True)
     r = subprocess.run(["bash", "-e", "-c", script], cwd=tmp_path, capture_output=True, text=True,
                        env={**os.environ, "TAG": "v0.5.7", "ENGINE": engine})
     assert (r.returncode == 0) is ok, r.stdout + r.stderr
+
+
+def test_the_server_package_is_the_one_its_job_made():
+    """A job can replace or add an artifact by name: a server package among the engine's files is not uploaded."""
+    publish = TEXT.split("\n  publish:\n", 1)[1]
+    first, second = re.findall(r"download-artifact@.*?(?=\n      - )", publish, re.DOTALL)
+    assert "artifact-ids: ${{ needs.server.outputs.artifact }}" in first and "path: dist\n" in first
+    assert "path: engine-dist\n" in second and "if: needs.engine.outputs.build == 'true'" in second
+    assert re.findall(r"cp (\S+) dist/", publish) == ["engine-dist/poland_transit_mcp_engine-*"]
+    server = TEXT.split("\n  server:\n", 1)[1].split("\n  check:\n", 1)[0]
+    assert "artifact: ${{ steps.upload.outputs.artifact-id }}" in server and "- id: upload\n" in server
+
+
+def test_uv_is_a_fixed_version_with_a_checksum():
+    assert TEXT.count("astral-sh/setup-uv@") == TEXT.count('version: "0.13.12"') == TEXT.count("require-checksums: true") == 2

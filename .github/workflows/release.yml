@@ -151,16 +151,21 @@ jobs:
           if-no-files-found: error
   server:
     runs-on: ubuntu-24.04
+    outputs:
+      artifact: ${{ steps.upload.outputs.artifact-id }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
       - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951  # v10.4.2
         with:
           python-version: "3.11"
+          version: "0.13.12"  # the newest one whose checksum this version of the action has
+          require-checksums: true
       # the build backend writes the wheel, so it comes from uv.lock, with its hashes (dependency group "build")
       - run: |
           uv export --locked --only-group build --no-emit-project -o "$RUNNER_TEMP/build-constraints.txt"
           uv build --sdist --wheel --out-dir dist --build-constraints "$RUNNER_TEMP/build-constraints.txt" --require-hashes
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
+      - id: upload
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
         with:
           name: server
           path: dist/*
@@ -180,6 +185,8 @@ jobs:
       - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951  # v10.4.2
         with:
           python-version: "3.11"
+          version: "0.13.12"  # the newest one whose checksum this version of the action has
+          require-checksums: true
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333  # v8.0.2
         if: needs.linux.result == 'success'
         with:
@@ -212,15 +219,25 @@ jobs:
     permissions:
       id-token: write  # PyPI Trusted Publishing
     steps:
+      # by id, not by name: another job of this run can replace or add an artifact (`check` runs every test dependency),
+      # but it cannot change the one that `server` uploaded
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333  # v8.0.2
         with:
+          artifact-ids: ${{ needs.server.outputs.artifact }}
           path: dist
+          merge-multiple: true
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333  # v8.0.2
+        if: needs.engine.outputs.build == 'true'
+        with:
+          pattern: "{wheels-*,sdist}"
+          path: engine-dist
           merge-multiple: true
       - name: The tag matches the server's version, and a built engine is complete
         env:
           TAG: ${{ github.ref_name }}
           ENGINE: ${{ needs.engine.outputs.build }}
         run: |
+          if [ "$ENGINE" = true ]; then cp engine-dist/poland_transit_mcp_engine-* dist/; fi  # nothing else from there
           ls dist
           test -f "dist/poland_transit_mcp-${TAG#v}-py3-none-any.whl" || { echo "::error::no server wheel for $TAG"; exit 1; }
           if [ "$ENGINE" = true ]; then
