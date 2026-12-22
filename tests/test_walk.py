@@ -127,3 +127,31 @@ def test_indoor_corridors_are_walked_and_private_ones_are_not(tmp_path):
     a, b = g.snap(south[1], south[0], 10), g.snap(north[1], north[0], 10)
     cost, _ = g.route(a.node, b.node)
     assert cost == pytest.approx(333.6, abs=1)
+
+
+def test_a_named_pedestrian_street_is_a_place_and_other_named_paths_are_not(tmp_path):
+    """Główna is open to cars in one part: one place. Długa is pedestrian only: it was missing."""
+    import json
+    import sqlite3
+
+    from poland_transit_mcp.build.build_city import Builder
+    from poland_transit_mcp.config import CITIES
+    from poland_transit_mcp.schema import SCHEMA
+
+    def way(i, highway, name, coords, geometry="LineString", **tags):
+        return {"type": "Feature", "properties": {"@type": "way", "@id": i, "highway": highway, "name": name, **tags},
+                "geometry": {"type": geometry, "coordinates": coords}}
+
+    lon, lat = 19.02, 50.26  # in Katowice's area
+    line = [[lon, lat], [lon + 0.001, lat], [lon + 0.002, lat]]
+    ring = [[lon, lat], [lon + 0.001, lat], [lon + 0.001, lat + 0.001], [lon, lat]]
+    ways = [way(1, "pedestrian", "Długa", line), way(2, "residential", "Główna", line), way(3, "pedestrian", "Główna", line),
+            way(4, "footway", "Alejka Szympansa", line), way(5, "steps", "Schody", line), way(6, "track", "Dojazd pożarowy", line),
+            way(7, "pedestrian", "Plac", [[ring]], "MultiPolygon", area="yes")]  # how the export gives an area
+    path = tmp_path / "hw.geojsonseq"
+    path.write_text("".join("\x1e" + json.dumps(w) + "\n" for w in ways), encoding="utf-8")
+    db = sqlite3.connect(":memory:")
+    db.executescript(SCHEMA)
+    b = Builder(CITIES["katowice"], db)
+    b.highways(path)
+    assert sorted((p[0], p[1]) for p in b.places) == [("street", "Długa"), ("street", "Główna")]
