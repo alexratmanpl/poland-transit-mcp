@@ -231,7 +231,10 @@ def test_a_link_among_the_artifacts_stops_the_run_before_the_upload(tmp_path):
 @pytest.mark.parametrize("files, code, found, says", [
     ({}, 0, None, "nothing is published yet"),
     (["torun.sqlite.gz"], 0, None, "::warning::gdansk has no published file"),
-    (["gdansk.sqlite.gz", "gdansk.sqlite.gz.new", MARKER], 0, "gdansk.sqlite.gz", ""),
+    (["gdansk.sqlite.gz", "gdansk.sqlite.gz.sha256"], 0, "gdansk.sqlite.gz", ""),
+    # the waiting file is the one that this build's file will replace
+    (["gdansk.sqlite.gz", "gdansk.sqlite.gz.new", MARKER], 0, "gdansk.sqlite.gz.new", "::warning::gdansk: an earlier upload stopped"),
+    (["gdansk.sqlite.gz", "gdansk.sqlite.gz.new"], 0, "gdansk.sqlite.gz", ""),
     (["gdansk.sqlite.gz.new", MARKER], 0, "gdansk.sqlite.gz.new", "::warning::gdansk: an earlier upload stopped"),
     (["gdansk.sqlite.gz.new"], 0, None, "::warning::gdansk has no published file"),  # never checked: not used
     (["gdansk.sqlite.gz.sha256", "torun.sqlite.gz"], 1, None, "::error::gdansk.sqlite.gz is gone"),
@@ -266,9 +269,9 @@ def test_only_a_ticked_publish_or_the_schedule_attaches_files():
     text = WORKFLOW.read_text(encoding="utf-8")
     assert "PUBLISH: ${{ github.event_name == 'schedule' || inputs.publish }}" in text
     assert re.search(r"^      publish:\n(?:        .*\n)*?        default: false$", text, re.MULTILINE)
-    writes = [m.start() for m in re.finditer(r"^\s*(gh release upload|gh api -X)\b", UPLOAD, re.MULTILINE)]
+    writes = [m.start() for m in re.finditer(r"gh release (?!view)|gh api -X", UPLOAD)]
     start, end = UPLOAD.index('if [ "$PUBLISH" = true ]; then\n'), UPLOAD.index('\nelse\n  echo "::notice::a rehearsal')
-    assert writes and all(start < at < end for at in writes), "every write to the release is inside the PUBLISH condition"
+    assert len(writes) >= 7 and all(start < at < end for at in writes), "every write to the release is inside the PUBLISH condition"
 
 
 def test_a_published_file_says_which_release_it_is_from():

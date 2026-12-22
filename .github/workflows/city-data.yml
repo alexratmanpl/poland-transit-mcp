@@ -63,8 +63,9 @@ jobs:
         # never replaces a good file with one that lost a timetable; none is published yet on the first run. Only a
         # release without this city's file counts as "nothing to compare with", with a warning once other cities are
         # published: any other failure (the release missing or unreadable, a network error, a failed download) fails
-        # the step, so the comparison is never skipped silently. An upload that stopped half way (see the upload job)
-        # can leave the city's file under its temporary name: it counts when the marker says that it was checked
+        # the step, so the comparison is never skipped silently. After an upload that stopped half way (see the
+        # upload job) the file that waits under its temporary name counts, when the marker says that it was checked:
+        # the upload job puts it in place before it replaces it with this build's
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
@@ -77,11 +78,11 @@ jobs:
           fi
           has() { grep -qxF -- "$1" <<<"$names"; }  # no pipe: a long listing cannot fail it under pipefail
           from=
-          if has "$CITY.sqlite.gz"; then
-            from=$CITY.sqlite.gz
-          elif has "$CITY.sqlite.gz.new" && has replacement-in-progress.txt; then
+          if has "$CITY.sqlite.gz.new" && has replacement-in-progress.txt; then
             from=$CITY.sqlite.gz.new
             echo "::warning::$CITY: an earlier upload stopped half way; comparing with $from"
+          elif has "$CITY.sqlite.gz"; then
+            from=$CITY.sqlite.gz
           elif has "$CITY.sqlite.gz.sha256"; then
             echo "::error::$CITY.sqlite.gz is gone from data-latest, but its .sha256 is there: attach the file again, or delete the .sha256 to publish the city as new"
             exit 1
@@ -140,7 +141,7 @@ jobs:
   # longer tied to its artifact's name, and the upload stops with an error saying so.
   # A published file is replaced only by a whole one: the new files are uploaded under temporary names and compared
   # with GitHub's own sha256 first. If the job stops while they take their places, run it again, or leave it to the
-  # next run: either finishes the replacement before anything else.
+  # next run that publishes: either finishes that replacement before it uploads its own files.
   # With each file goes <city>.sqlite.gz.sha256 (a sha256sum line), in the same upload, and the job summary lists
   # city, sha256 and size with the commit and the run. It identifies a file; it does not sign it, and no client
   # reads it (they ask only for <city>.sqlite.gz).
@@ -235,7 +236,8 @@ jobs:
             # Every file is uploaded as <name>.new and checked against GitHub's own sha256 of it; nothing published is
             # touched until all of them are whole. Then a marker is attached and, a file at a time, the old asset is
             # deleted and the new one renamed. A run that stops before the marker changes nothing (its .new files are
-            # dropped by the next run); one that stops after it is finished by the next run, or by this job run again.
+            # dropped by the next run that publishes); one that stops after it is finished by that run, or by this job
+            # run again.
             api="repos/$GH_REPO/releases"
             marker=replacement-in-progress.txt
             # sets list: id, name, state, digest of every asset, tab-separated. Call it as a command, never in $( ):
