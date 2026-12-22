@@ -228,7 +228,9 @@ class Builder:
             # the street) are left out; all of them stay in the walking graph
             if cls and cls != "service" and (t.get("footway") or t.get("path")) not in MAP_SKIP_FOOTWAY:
                 self.add_feature("streets", cls, False, [pts])
-                if t.get("name") and cls != "path":
+                # a pedestrian street is known by its name (Długa and Długi Targ in Gdańsk, Szeroka in Toruń); the names
+                # of other paths are park alleys, beach entrances and forest roads
+                if t.get("name") and (cls != "path" or t.get("highway") == "pedestrian"):
                     streets.setdefault(t["name"], []).append(pts)
             if not walkable(t):
                 continue
@@ -460,6 +462,15 @@ def refuse_wrong_clocks(db: sqlite3.Connection, tmp: Path, city: CityConfig, raw
         sys.exit(f"not built: {city.id} would be read on the wrong clock (see above)")
 
 
+def open_build_db(tmp: Path) -> sqlite3.Connection:
+    """The new city file, inside one transaction. The journal is in memory, not off: import_feed takes a refused feed
+    out with ROLLBACK TO, which undoes nothing without a journal."""
+    db = sqlite3.connect(tmp, isolation_level=None)
+    db.executescript("PRAGMA journal_mode = MEMORY; PRAGMA synchronous = OFF;" + SCHEMA)
+    db.execute("BEGIN")
+    return db
+
+
 def finish(db: sqlite3.Connection, tmp: Path, out: Path, feeds: list[dict], force: bool = False) -> None:
     """Writes the new file in place of the old one, unless a timetable got worse (build/safeguard.py)."""
     db.execute("COMMIT")
@@ -499,9 +510,7 @@ def build_national(city: CityConfig, root: Path, fetch: bool, force: bool = Fals
     out = out_dir / f"{city.id}.sqlite"
     tmp = out.with_name(out.name + ".tmp")
     tmp.unlink(missing_ok=True)
-    db = sqlite3.connect(tmp, isolation_level=None)
-    db.executescript("PRAGMA journal_mode = OFF; PRAGMA synchronous = OFF;" + SCHEMA)
-    db.execute("BEGIN")
+    db = open_build_db(tmp)
     feeds = import_feeds(db, city, raw, None)
     refuse_wrong_clocks(db, tmp, city, raw, feeds)
     log(f"transfers: {compute_transfers(db, None)}")
@@ -572,9 +581,7 @@ def main(argv: list[str] | None = None) -> None:
     out = out_dir / f"{city.id}.sqlite"
     tmp = out.with_name(out.name + ".tmp")
     tmp.unlink(missing_ok=True)
-    db = sqlite3.connect(tmp, isolation_level=None)
-    db.executescript("PRAGMA journal_mode = OFF; PRAGMA synchronous = OFF;" + SCHEMA)
-    db.execute("BEGIN")
+    db = open_build_db(tmp)
     b = Builder(city, db)
     log("loading highways")
     ga = b.highways(hw_json)

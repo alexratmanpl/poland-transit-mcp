@@ -9,6 +9,7 @@ import pytest
 from fixture import write_gtfs
 
 from poland_transit_mcp.build import gtfs
+from poland_transit_mcp.build.build_city import open_build_db
 from poland_transit_mcp.build.gtfs import import_feed
 from poland_transit_mcp.config import Feed
 from poland_transit_mcp.schema import SCHEMA
@@ -50,8 +51,7 @@ def test_one_endless_line_is_refused_with_the_default_limit(feed_dir, tmp_path):
 
 
 def test_a_bomb_late_in_a_feed_leaves_nothing_of_it_and_other_feeds_whole(feed_dir, tmp_path, monkeypatch):
-    db = sqlite3.connect(":memory:")
-    db.executescript(SCHEMA)
+    db = open_build_db(tmp_path / "city.sqlite.tmp")  # as the build opens it: its journal settings decide this
     assert import_feed(db, zipped(feed_dir, tmp_path / "good.zip"), OTHER)["status"] == "ok"
     good = counts(db, "T")
     monkeypatch.setattr(gtfs, "MAX_LINE", 1000)
