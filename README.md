@@ -28,11 +28,17 @@ Built on OpenStreetMap and the operators' official GTFS timetables. Every answer
 |---|---|
 | **Cities** | Warszawa · Kraków · Katowice (GZM) · Wrocław · Poznań · Gdańsk · Lublin · Toruń · Zakopane |
 | **Between cities** | `poland`: trains of 13 rail operators and FlixBus coaches |
-| **Data** | one SQLite file per city, built by you from the official sources (not in git; no prebuilt download yet) |
+| **Data** | one SQLite file per city, downloaded on first use ([release](https://github.com/alexratmanpl/poland-transit-mcp/releases/tag/data-latest), rebuilt on Mondays and Thursdays) or built by you from the official sources; `poland` only built by you |
 
 ## Quick start
 
-Needs [uv](https://docs.astral.sh/uv/), `osmium-tool` and a Rust toolchain (macOS: `brew install uv osmium-tool rust`).
+With [uv](https://docs.astral.sh/uv/) alone; the first start downloads the city (15 MB for Gdańsk):
+
+```bash
+claude mcp add poland-transit -- uvx --from "poland-transit-mcp[fast]" poland-transit-mcp --cities gdansk
+```
+
+To build the city files yourself, from a clone: needs [uv](https://docs.astral.sh/uv/), `osmium-tool` and a Rust toolchain (macOS: `brew install uv osmium-tool rust`).
 No Rust? Leave out `--extra fast`: the built-in Python search gives the same answers, more slowly.
 
 ```bash

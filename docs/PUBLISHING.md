@@ -1,8 +1,7 @@
 # Publishing to PyPI (optional)
 
 Nothing here is required. The install from GitHub works without PyPI and then uses the built-in Python
-search. It becomes one command once prebuilt city data is published; until then, pass the city files you
-built with `--data-dir DIR --no-download`. Publishing adds two things: shorter install commands, and the fast Rust
+search. City files come from the `data-latest` release. Publishing adds two things: shorter install commands, and the fast Rust
 engine without needing a Rust toolchain.
 
 There are two packages:
@@ -16,7 +15,7 @@ There are two packages:
 
 | | Command | Search |
 |---|---|---|
-| Now, nothing on PyPI | `uvx --from git+https://github.com/alexratmanpl/poland-transit-mcp poland-transit-mcp --data-dir DIR --no-download` (with city files you built; prebuilt files are not published yet) | Python |
+| Now, nothing on PyPI | `uvx --from git+https://github.com/alexratmanpl/poland-transit-mcp poland-transit-mcp --cities gdansk` | Python |
 | Now, with a Rust toolchain on the machine | add `--with "poland-transit-mcp-engine @ git+https://github.com/alexratmanpl/poland-transit-mcp#subdirectory=engine"` | Rust (compiled on install, ~1 min) |
 | Engine source on PyPI (the first upload) | add `--with poland-transit-mcp-engine` | Rust (built from source on install: needs a Rust toolchain) |
 | Engine wheels on PyPI | add `--with poland-transit-mcp-engine` | Rust (prebuilt wheel, no toolchain) |
@@ -55,9 +54,7 @@ Both packages come from one workflow, run on a release tag (`vX.Y.Z`, the versio
    environment. It refuses to publish from anything but a tag whose name matches the server's version. Files PyPI
    already has for that version are skipped. If the engine's version is on PyPI without its wheels (its source
    uploaded by hand), tick "engine" too: otherwise the workflow sees the version on PyPI and does not build them.
-3. **Check.** On any machine with city files you built: `uvx --from "poland-transit-mcp[fast]" poland-transit-mcp
-   --data-dir DIR --no-download`. The start-up line should say `search engine: rust`. (Without city files the
-   server stops before that line.)
+3. **Check.** On any machine: `uvx --from "poland-transit-mcp[fast]" poland-transit-mcp --cities gdansk`. The start-up line should say `search engine: rust`.
 
 **By hand, if the workflow cannot run:** from a clean clone of the tag, the two commands of the workflow's `server` job for the
 server (`uv export …`, then `uv build … --require-hashes`, so the build tools are the locked ones) and `uvx maturin sdist` in `engine/` for the engine's source, then `uv publish` with a PyPI token, naming only the

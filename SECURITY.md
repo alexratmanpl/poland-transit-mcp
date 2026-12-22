@@ -14,7 +14,8 @@ trust boundary is **data files and upstream feeds**:
   engine). With the project's `data-latest` release published, the server downloads a city file it is asked for
   and does not have from that release over https (unless `--no-download` is given), as `download` does. Those
   files are not checked against a checksum or signature, their unpacked size is not capped, and anyone with write
-  access to this repository can replace them. To take no file from the release, pass `--no-download` and use
+  access to this repository can replace them. A workflow builds and attaches them on Mondays and Thursdays with
+  automatic checks only: what the maps and timetables say reaches users with no person looking at it first. To take no file from the release, pass `--no-download` and use
   files you built yourself (`poland-transit-mcp build <city> --download`, then `--data-dir` set to where they
   are). Walking graphs are validated before use: their structure, and their coordinates (within the city file's box
   ± 0.5°, on the globe, a snapping grid of at most 4 million cells). So are timetables' stop numbers (from 0 to

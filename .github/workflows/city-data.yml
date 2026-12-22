@@ -1,20 +1,20 @@
-# Rebuild (weekly once the data-latest release exists; manual until then) of the city files in the matrix below, attached to the
-# "data-latest" release, each with <city>.sqlite.gz.sha256 beside it (see the upload job). Uses only the built-in
-# GITHUB_TOKEN (no configured secrets) and never
-# commits data. The build jobs, which run third-party tools on third-party data, get a read-only token;
-# only the upload job, which runs no project code and no dependency, can write. The release itself is
-# created once by a maintainer, as a published prerelease and not as a draft (a draft is not visible to the build
-# jobs' read-only token, so "Start from the published file" would fail in every build job):
+# Rebuilds the city files in the matrix below on Mondays and Thursdays and attaches them to the "data-latest" release,
+# each with <city>.sqlite.gz.sha256 beside it (see the upload job). Twice a week: some timetables cover two weeks or
+# less, and one failed run must not leave a published one to end. Uses only the built-in GITHUB_TOKEN (no configured
+# secrets) and never commits data. The build jobs, which run third-party tools on third-party data, get a read-only
+# token; only the upload job, which runs no project code and no dependency, can write to the release.
+# A manual run is a rehearsal unless it runs on main with "publish" ticked: it builds and checks every city and runs the upload job's own
+# checks, attaches nothing, and its files can be downloaded from the run for 3 days.
+# A scheduled run with anything red opens an issue, or adds a comment to the open one (the alarm job). GitHub turns the
+# schedule off after 60 days without activity in the repository; then nothing runs, so nothing is reported either.
+# The release was created once by a maintainer, as a published prerelease and not as a draft (a draft is not visible to
+# the build jobs' read-only token, so "Start from the published file" would fail in every build job):
 #   gh release create data-latest --prerelease --title "City data (rolling)" --notes "See DATA-LICENSE.md"
-# Create it empty, then rehearse: a manual run attaches nothing unless "publish" is ticked. It builds and checks every
-# city and runs the upload job's own checks, and the built files can be downloaded from the run for 3 days. An empty
-# release changes nothing for a client: a missing file is a 404 with or without the release.
 # What data-latest may hold, and when a build needs a new tag instead: DECISIONS.md, "Published city files".
 name: city-data
 on:
-  # enable once the data-latest release exists
-  # schedule:
-  #   - cron: '17 3 * * 1'   # Mondays 03:17 UTC
+  schedule:
+    - cron: '17 3 * * 1,4'  # Mondays and Thursdays, 03:17 UTC
   workflow_dispatch:
     inputs:
       publish:
@@ -310,3 +310,31 @@ jobs:
             echo
             echo "Built from commit $GITHUB_SHA by run $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
           } >> "$GITHUB_STEP_SUMMARY"
+
+  # Nobody watches a scheduled run. One where any job did not succeed (a city's build, or the upload) is reported in one
+  # open issue; close it when it is dealt with.
+  alarm:
+    needs: [build, upload]
+    if: ${{ always() && github.event_name == 'schedule' && (needs.build.result != 'success' || needs.upload.result != 'success') }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      issues: write
+    steps:
+      - name: Report the failed run in an issue
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          BUILD: ${{ needs.build.result }}
+          UPLOAD: ${{ needs.upload.result }}
+          TITLE: "city-data: a scheduled run needs attention"
+        run: |
+          body="Builds: $BUILD. Upload: $UPLOAD. Which city, and why: $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID
+          A city whose build stopped before its file was handed over keeps its published file until a later run replaces it."
+          # only an issue that this workflow opened (--app): anyone can open one with the same title
+          open=$(gh issue list --app github-actions --state open --limit 200 --json number,title --jq '[.[] | select(.title == env.TITLE)][0].number // empty')
+          if [ -n "$open" ]; then
+            gh issue comment "$open" --body "$body"
+          else
+            gh issue create --title "$TITLE" --body "$body"
+          fi

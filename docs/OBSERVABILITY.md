@@ -22,8 +22,8 @@ claude mcp add poland-transit -e OTEL_EXPORTER_OTLP_ENDPOINT=http://localhost:43
   "$PWD/.venv/bin/poland-transit-mcp" --cities gdansk --data-dir "$PWD/data/cities" --no-download
 ```
 
-Once prebuilt city files are published, `uvx --from "poland-transit-mcp[otel] @ git+https://github.com/alexratmanpl/poland-transit-mcp" poland-transit-mcp`
-will work the same way.
+Without a clone, `uvx --from "poland-transit-mcp[otel] @ git+https://github.com/alexratmanpl/poland-transit-mcp" poland-transit-mcp`
+works the same way (it downloads the city files it is asked for).
 
 The start-up log says what happened:
 

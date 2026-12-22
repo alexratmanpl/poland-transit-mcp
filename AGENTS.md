@@ -71,11 +71,11 @@ build it from there (needs Rust). PyPI installs ignore that mapping and take the
 
 ## 4. City data (the step everyone trips on)
 
-**No data is in git, and there is no published download yet:** the `data-latest` GitHub release does not
-exist, so `uv run poland-transit-mcp download gdansk --data-dir "$PWD/data/cities"` and the server's
-auto-download fail with **HTTP 404** (one line, exit 1). Once that release exists, one command will fetch and serve
-prebuilt files: `uvx --from git+https://github.com/alexratmanpl/poland-transit-mcp poland-transit-mcp --cities gdansk,krakow,wroclaw`.
-Until then, build the files you need yourself (they land in `data/cities/`, which git ignores):
+**No data is in git.** Files for the nine cities (every id below except `poland`) are attached to the `data-latest`
+GitHub release: `uv run poland-transit-mcp download gdansk --data-dir "$PWD/data/cities"` fetches one, and a server
+started without `--no-download` fetches the cities it is asked for and does not have. Without a clone, one command
+does everything: `uvx --from "poland-transit-mcp[fast]" poland-transit-mcp --cities gdansk,krakow,wroclaw`.
+`poland` is not published (HTTP 404). Build it, or any city, yourself (the files land in `data/cities/`, which git ignores):
 
 ```bash
 uv run poland-transit-mcp build gdansk --download       # osmium + network; measured 2 min, about 35 MB
@@ -236,7 +236,7 @@ uv run python scripts/measure.py --cities gdansk --trips 50    # Linux only: it 
 - **Git:** never commit `data/`, `.venv/`, `.mcp.json`, `*.sqlite`, `*.pbf`, `*.zip` (all gitignored). Open PRs
   against the default branch.
 - **CI:** `test.yml` (Python 3.11/3.13, with and without the engine), `release.yml` (both packages; engine wheels for every platform only when
-  PyPI does not have that engine version yet, or when the "engine" input is ticked; PyPI publish is manual), `city-data.yml` (data build; manual until the `data-latest` release exists, then weekly; a manual run is a rehearsal that attaches nothing unless its "publish" input is ticked, and it needs the release to exist, empty is enough).
+  PyPI does not have that engine version yet, or when the "engine" input is ticked; PyPI publish is manual), `city-data.yml` (builds the city files and attaches them to the `data-latest` release on Mondays and Thursdays; a scheduled run with anything red is reported in an issue; a manual run is a rehearsal that attaches nothing unless it runs on `main` with its "publish" input ticked).
 - **Security posture:** read-only tools; data files and upstream feeds are the one trust boundary
   (so: do not point `--from` / `POLAND_TRANSIT_DATA_URL` at untrusted hosts, and do not load city files you
   did not build). Do not widen `--http` beyond loopback.
@@ -252,7 +252,7 @@ files there would be served silently); builds (network, about 1 GB in `data/` fo
 | Symptom | Cause | Fix |
 |---|---|---|
 | MCP entry shows `ENOENT … posix_spawn …/.venv/bin/poland-transit-mcp` | wrong path (often a nested repo folder) or no venv yet | `uv sync …`; use the directory containing `pyproject.toml` in the entry |
-| `HTTP Error 404` from `download` or at server start | the `data-latest` release is unpublished | build the data (step 4) and pass `--no-download` |
+| `HTTP Error 404` from `download` or at server start | that file is not published: `poland`, or a wrong id | build it (step 4) |
 | `no city data found in …` and exit 1 | empty data directory | step 4; check `--data-dir` |
 | Old or unexpected data is served | another directory won the resolution order (for example `~/.cache`) | the start-up line prints the directory in use; pass `--data-dir` |
 | `search engine: python` | engine not built, or `POLAND_TRANSIT_ENGINE=python` | `uv sync --extra fast`; unset the variable |
@@ -273,7 +273,7 @@ files there would be served silently); builds (network, about 1 GB in `data/` fo
 | `--cities a,b` / `all` | `POLAND_TRANSIT_CITIES` | cities to serve (default: every `.sqlite` in the data dir) |
 | `build ID --datasets FILE` | `POLAND_TRANSIT_DATASETS` | build a data set defined in a JSON file instead of `config.py` (`datasets.py`; the server needs no such file) |
 | `--data-dir DIR` | `POLAND_TRANSIT_DATA` | the folder with the `.sqlite` city files. (`build --data-dir` is different: the data root holding `raw/`, `work/` and `cities/`, default `./data`) |
-| `--no-download` | | never fetch missing files (always use it until the release exists) |
+| `--no-download` | | never fetch missing files |
 | `--memory-budget MB` | `POLAND_TRANSIT_MEMORY_MB` | memory target; default 480 |
 | `--days-kept N` | `POLAND_TRANSIT_DAYS_KEPT` | dates each city keeps built (at least 1; default 2); over the budget they are dropped, down to one a city, before cities are unloaded |
 | `--warm-days N` | `POLAND_TRANSIT_WARM_DAYS` | dates the start-up warm-up builds for each city, breadth-first, within 70 % of the budget (at least 1; default 1; at most `--days-kept`) |
