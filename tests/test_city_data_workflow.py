@@ -304,6 +304,7 @@ def test_only_the_schedule_or_a_ticked_publish_on_main_attaches_files():
 def test_settings_that_the_scripts_rely_on():
     build, upload = WORKFLOW.read_text(encoding="utf-8").split("\n  upload:\n", 1)
     assert "\npermissions:\n  contents: read\n" in build and "contents: write" not in build  # third-party tools run there
+    assert "\n    cache-mode: none\n" in build  # nor may they leave anything for a later run, a release for example
     assert "\nconcurrency: city-data\n" in build  # never two runs replacing files at once
     assert "fail-fast: false\n" in build and "if: ${{ !cancelled() }}\n" in upload  # one failed city does not stop the others
     assert "      contents: write" in upload and "actions/checkout" not in upload
