@@ -8,7 +8,7 @@ import re
 from .errors import Refused
 from .city import City
 from .geo import fast_dist, pt
-from .text import quoted, tokens
+from .text import fold, quoted, tokens
 
 KINDS = ("attraction", "museum", "park", "station", "stop", "hotel", "landmark", "street")
 _BOOST = {"station": 8, "attraction": 6, "museum": 6, "landmark": 5, "park": 4, "stop": 3, "street": 2, "hotel": 0}
@@ -19,6 +19,7 @@ _BOOST = {"station": 8, "attraction": 6, "museum": 6, "landmark": 5, "park": 4, 
 # in many towns of its area, and the bare name should not land 20 km out).
 CENTRE_PER_KM, CENTRE_MAX = 1.5, 30
 FAR_M = 10_000  # a name resolved farther than this from the centre is said so in the answer's note
+NEARER_M = 5_000  # from this distance on, a nearer place that matched too is named
 CLOSE = 5  # another place this close in score (and over 1 km away) is named in the note
 NEARER_GAP = 50  # with a far match, the best nearer place within this many points is named
 # "Rynek Główny" is the main Rynek: a name that is the query and then "Główny" counts as the query itself. Only the
@@ -145,8 +146,9 @@ def _km(m: float) -> str:
 
 
 def match_note(city: City, query: str, scored: list[tuple]) -> str | None:
-    """One line when a name's match may not be the place meant: it is over FAR_M from the centre (and a nearer
-    place matched too), or a place over 1 km from it scored within CLOSE. None when the match is clear."""
+    """One line when a name's match may not be the place meant: it is over FAR_M from the centre, or over
+    NEARER_M and a nearer place matched too, a place over 1 km from it scored within CLOSE, or a word of the query is only a part of a word
+    of it ("Molo" in "Samolot"). None when the match is clear."""
     best = scored[0]
     lat, lon, dc = best[3], best[4], best[8]
     if dc is None:
@@ -154,15 +156,18 @@ def match_note(city: City, query: str, scored: list[tuple]) -> str | None:
     others = [r for r in scored[1:] if fast_dist(lat, lon, r[3], r[4]) > 1000]
     label = centre(city)[1]
     far = dc > FAR_M
-    alt = next((r for r in others if r[8] < dc / 2 and r[0] >= best[0] - NEARER_GAP), None) if far else None
+    alt = next((r for r in others if r[8] < dc / 2 and r[0] >= best[0] - NEARER_GAP), None) if dc > NEARER_M else None
     word = "nearer"
     if alt is None:
         alt, word = next((r for r in others if r[0] >= best[0] - CLOSE), None), "also"
-    if not far and alt is None:
+    inside = not all(f" {t}" in f" {fold(best[2])}" for t in tokens(query))
+    if not far and alt is None and not inside:
         return None
-    note = f"{quoted(query)} matched {best[2]} ({best[1]}), {_km(dc)} from the centre" + (f" ({label})" if label else "")
+    note = f"{quoted(query)} matched {quoted(best[2])} ({best[1]}), {_km(dc)} from the centre" + (f" ({label})" if label else "")
     if alt:
-        note += f"; {word}: {alt[2]} ({alt[1]}, {_km(alt[8])})"
+        note += f"; {word}: {quoted(alt[2])} ({alt[1]}, {_km(alt[8])})"
+    if inside:
+        note += "; the name matched only inside a word"
     return note
 
 

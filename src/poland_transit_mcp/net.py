@@ -61,17 +61,19 @@ class _Deadline:
 
     def __init__(self, response, deadline_s: float, started: float):
         self._r, self._end, self._deadline_s = response, started + deadline_s, deadline_s
+        # read1 returns what has arrived; read would wait for the whole piece, minutes on a very slow line
+        self._some = getattr(response, "read1", response.read)
 
     def _check(self) -> None:
         if time.monotonic() > self._end:
-            raise TimeoutError(f"the download took longer than {self._deadline_s:g} s")
+            raise TimeoutError(f"the download took longer than {self._deadline_s:.0f} s")
 
     def read(self, n: int | None = -1) -> bytes:
         if n is not None and n >= 0:
             out = bytearray()
             while len(out) < n:
                 self._check()
-                piece = self._r.read(min(READ_PIECE, n - len(out)))
+                piece = self._some(min(READ_PIECE, n - len(out)))
                 if not piece:
                     break
                 out += piece
@@ -79,7 +81,7 @@ class _Deadline:
         pieces = []
         while True:
             self._check()
-            piece = self._r.read(READ_PIECE)
+            piece = self._some(READ_PIECE)
             if not piece:
                 return b"".join(pieces)
             pieces.append(piece)

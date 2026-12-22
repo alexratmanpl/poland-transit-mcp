@@ -24,6 +24,8 @@ from typing import Any
 MCP_PATH = "/mcp"
 DEFAULT_MAX_CONNECTIONS: int | None = None  # no cap: see the module text
 KEEP_ALIVE_S = 5
+MAX_BODY = 64 << 10  # bytes: the largest valid call, plan_stations with 40 long names, is about 10 kB, and under 50 kB with every
+                     # letter escaped (the SDK allows 4 MB)
 # what the SDK allows by itself for its three loopback names
 SDK_HOSTS = ["127.0.0.1:*", "localhost:*", "[::1]:*"]
 SDK_ORIGINS = ["http://127.0.0.1:*", "http://localhost:*", "http://[::1]:*"]
@@ -83,6 +85,7 @@ def app(server, host: str):
     """The ASGI app `run` serves: the SDK's stateless JSON app, with the Host/Origin check for `host`, behind
     PostOnly."""
     return PostOnly(server.streamable_http_app(streamable_http_path=MCP_PATH, stateless_http=True, json_response=True,
+                                               max_request_body_size=MAX_BODY,
                                                transport_security=transport_security(host), host=host))
 
 

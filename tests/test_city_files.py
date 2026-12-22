@@ -123,3 +123,41 @@ def test_a_transfer_naming_a_missing_stop_is_refused(city_dir, tmp_path, column)
     c = tampered(city_dir, tmp_path, (f"UPDATE transfers SET {column} = -3 WHERE {column} = (SELECT MIN({column}) FROM transfers)", ()))
     with pytest.raises(ValueError, match="timetable is malformed \\(a foot transfer .* the file does not have\\)"):
         c.tt
+
+
+def test_a_file_of_another_city_is_refused(city_dir, tmp_path):
+    shutil.copy(city_dir / "testowo.sqlite", tmp_path / "gdansk.sqlite")
+    with pytest.raises(ValueError, match='is the file of another city, "testowo"'):
+        City.open(tmp_path, "gdansk")
+
+
+@pytest.mark.parametrize("feeds", ['["ok"]', '{"key": "T"}', "7"])
+def test_a_malformed_record_of_timetables_stops_that_city_only(city_dir, tmp_path, capsys, feeds):
+    """It used to end the server with an AttributeError."""
+    from poland_transit_mcp import cli
+    shutil.copy(city_dir / "testowo.sqlite", tmp_path / "testowo.sqlite")
+    with sqlite3.connect(tmp_path / "testowo.sqlite") as db:
+        db.execute("UPDATE meta SET value = ? WHERE key = 'feeds'", (feeds,))
+    db.close()
+    with pytest.raises(SystemExit):
+        cli.main(["--data-dir", str(tmp_path), "--no-download"])
+    err = capsys.readouterr().err
+    assert "skipping testowo" in err and "no city data found" in err
+
+
+@pytest.mark.parametrize("channel, says", [("data-latest", "restart the server to renew it (if that does not help, run `poland-transit-mcp download testowo` first)"),
+                                           (None, "build this city's file again")])
+def test_an_answer_says_what_to_do_when_the_timetable_has_ended(city_dir, tmp_path, monkeypatch, channel, says):
+    from poland_transit_mcp import city as city_module
+    from poland_transit_mcp.timeutil import LocalTime, add_days
+    shutil.copy(city_dir / "testowo.sqlite", tmp_path / "testowo.sqlite")
+    if channel:
+        with sqlite3.connect(tmp_path / "testowo.sqlite") as db:
+            db.execute("INSERT INTO meta VALUES ('channel', ?)", (channel,))
+        db.close()
+    c = City.open(tmp_path, "testowo")
+    first, last = c.validity
+    monkeypatch.setattr(city_module, "now_local", lambda: LocalTime(add_days(last, 1), 0))
+    assert says in c.transit_note(add_days(last, 1)) and c.transit_note(last) is None
+    monkeypatch.setattr(city_module, "now_local", lambda: LocalTime(last, 0))
+    assert "It has ended" not in c.transit_note(add_days(last, 1))  # a date too far ahead, not an old file

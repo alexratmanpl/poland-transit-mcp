@@ -2,6 +2,7 @@
 GTFS feed (two day lines, a night line, calendar exceptions, a no-pickup stop). No real data."""
 from __future__ import annotations
 
+import gzip
 import json
 import math
 import sqlite3
@@ -269,3 +270,13 @@ def build_national_fixture(directory: Path) -> tuple[City, City, City]:
         db.execute("INSERT INTO meta(key, value) VALUES (?, ?)", (k, v))
     db.close()
     return alfa, beta, City.open(directory, "poland")
+
+
+def published_file(city: str, *feeds: dict, channel: str | None = "data-latest", schema: str = "1", meta: dict | None = None) -> bytes:
+    """A city file as the data release has it, gzipped; only its `meta` table, which is what a download is judged by."""
+    db = sqlite3.connect(":memory:")
+    db.execute("CREATE TABLE meta (key TEXT PRIMARY KEY, value TEXT)")
+    rows = {"city": city, "name": city, "bbox": "[50, 19, 51, 20]", "osm": "{}", "schema_version": schema, "feeds": json.dumps(list(feeds)), "channel": channel, **(meta or {})}
+    db.executemany("INSERT INTO meta VALUES (?, ?)", [(k, v) for k, v in rows.items() if v is not None])
+    db.commit()
+    return gzip.compress(db.serialize(), 1)

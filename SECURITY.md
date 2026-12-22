@@ -12,10 +12,12 @@ trust boundary is **data files and upstream feeds**:
 
 - **City files are trusted input.** They are SQLite databases, loaded into native code (SciPy, the optional Rust
   engine). With the project's `data-latest` release published, the server downloads a city file it is asked for
-  and does not have from that release over https (unless `--no-download` is given), as `download` does. Those
-  files are not checked against a checksum or signature, their unpacked size is not capped, and anyone with write
-  access to this repository can replace them. A workflow builds and attaches them on Mondays and Thursdays with
-  automatic checks only: what the maps and timetables say reaches users with no person looking at it first. To take no file from the release, pass `--no-download` and use
+  and does not have from that release over https (unless `--no-download` is given), as `download` does. At start it
+  also fetches again a file that came from the release and whose timetable has ended. So someone who can replace a
+  file of the release reaches new installs, and existing ones once their timetables end. Those files are not checked
+  against a checksum or signature, and anyone with write access to this repository can replace them. A workflow
+  builds and attaches them on Mondays and Thursdays with automatic checks only: what the maps and timetables say
+  reaches users with no person looking at it first. To take no file from the release, pass `--no-download` and use
   files you built yourself (`poland-transit-mcp build <city> --download`, then `--data-dir` set to where they
   are). Walking graphs are validated before use: their structure, and their coordinates (within the city file's box
   ± 0.5°, on the globe, a snapping grid of at most 4 million cells). So are timetables' stop numbers (from 0 to
@@ -29,7 +31,9 @@ trust boundary is **data files and upstream feeds**:
 - **Downloads** (`download`, the server's auto-download, `POLAND_TRANSIT_DATA_URL`, `--from`) fetch files over
   the network. Do not point them at hosts you do not trust. A redirect is followed only to an https address, and a
   whole download has a deadline (30 minutes for a city file). A city file is unpacked into a new temporary file of
-  its own, which replaces the old file only when complete.
+  its own (at most 1 GiB), which replaces the old file only when it is complete, a readable city file of the id asked
+  for and in a format this version reads. When a downloaded file's timetable has ended, the server asks the release at
+  start for a newer one; that request carries the file's time (`If-Modified-Since`) and the city's id, as the first download did.
 - **`--http` has no authentication.** It binds to `127.0.0.1` by default, and any local process can call the tools.
   `--host` (or `POLAND_TRANSIT_HOST`) binds another address, for a container behind a gateway: do that only on a
   network nothing untrusted can reach. On every loopback address (`127.0.0.1`, `127.0.0.2`, `127.1`, `::1`,
@@ -67,7 +71,7 @@ put `--http` behind a gateway, and let the gateway add:
   for room in the memory budget before it builds a date (the budget counts dates held by calls in flight and stays
   a soft target);
 - **a body limit near 64 kB** (a normal call is under 2 kB, the largest, `plan_stations` with 40 stations at their longest, about 10 kB; the
-  server itself accepts up to 4 MB).
+  server itself refuses more than 64 kB, but reads that much first).
 
 - **the client connections themselves**: the gateway holds them, reads each request in full, and opens its own
   connection to the server only to send a complete one (see below).
@@ -109,8 +113,8 @@ server's protection: code mode changes how a model uses the tools, not who can o
 
 From a source-only security review (no confirmed vulnerabilities). Contributions welcome:
 
-- No checksum or signature on downloaded city files, and no cap on the unpacked size. With the `data-latest`
-  release published, this applies to the default install, which downloads missing city files from that release.
+- No checksum or signature on downloaded city files. With the `data-latest` release published, this applies to the
+  default install, which downloads missing city files, and renews ended ones, from that release.
 - `download` does not validate city ids and accepts non-HTTPS base URLs (operator-controlled input).
 - The OTLP endpoint is logged verbatim (strip credentials and query strings).
 - A race between `Timetable.day()`'s cache and the memory accounting (possible stale size; the budget is a soft

@@ -211,7 +211,7 @@ uv run python scripts/measure.py --cities gdansk --trips 50    # Linux only: it 
 
 - Engine tests skip without the engine; `tests/test_gdansk_data.py` skips without `data/cities/gdansk.sqlite`.
 - **Code map** (`src/poland_transit_mcp/`):
-  - entry and tools: `cli.py` entry, data download; `server.py` the eleven tools; `answers.py` their answer shapes (documented in docs/TOOLS.md); `credits.py` the credits set
+  - entry and tools: `cli.py` entry, data download; `release_files.py` which downloads are used, which files are renewed; `server.py` the eleven tools; `answers.py` their answer shapes (documented in docs/TOOLS.md); `credits.py` the credits set
   - data access: `schema.py` the SQLite schema of a city file; `city.py` opens one; `shared_db.py` its connection, shared by threads; `pool.py` memory budget and
     loading; `memory.py` returns freed memory to the OS
   - places and walking: `places.py` `find_places`; `walk.py` walking graph; `geo.py` geometry helpers
@@ -273,7 +273,7 @@ files there would be served silently); builds (network, about 1 GB in `data/` fo
 | `--cities a,b` / `all` | `POLAND_TRANSIT_CITIES` | cities to serve (default: every `.sqlite` in the data dir) |
 | `build ID --datasets FILE` | `POLAND_TRANSIT_DATASETS` | build a data set defined in a JSON file instead of `config.py` (`datasets.py`; the server needs no such file) |
 | `--data-dir DIR` | `POLAND_TRANSIT_DATA` | the folder with the `.sqlite` city files. (`build --data-dir` is different: the data root holding `raw/`, `work/` and `cities/`, default `./data`) |
-| `--no-download` | | never fetch missing files |
+| `--no-download` | | never fetch city files: neither missing ones, nor newer ones at start for downloaded files whose timetable has ended |
 | `--memory-budget MB` | `POLAND_TRANSIT_MEMORY_MB` | memory target; default 480 |
 | `--days-kept N` | `POLAND_TRANSIT_DAYS_KEPT` | dates each city keeps built (at least 1; default 2); over the budget they are dropped, down to one a city, before cities are unloaded |
 | `--warm-days N` | `POLAND_TRANSIT_WARM_DAYS` | dates the start-up warm-up builds for each city, breadth-first, within 70 % of the budget (at least 1; default 1; at most `--days-kept`) |

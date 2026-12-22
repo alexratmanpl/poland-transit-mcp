@@ -13,9 +13,11 @@ import numpy as np
 from .errors import Refused
 from . import telemetry
 from .config import CITIES, CityConfig
+from .release_files import CHANNEL
 from .shared_db import SharedConnection
+from .text import quoted
 from .timetable import Stop, Timetable
-from .timeutil import fmt_date, same_clock
+from .timeutil import fmt_date, now_local, same_clock
 from .walk import GraphArrays, WalkGraph
 
 
@@ -31,10 +33,13 @@ class City:
             self.bbox: list[float] = json.loads(meta["bbox"])
             self.osm: dict = json.loads(meta["osm"])
             self.feeds: list[dict] = json.loads(meta["feeds"])
+            if not isinstance(self.feeds, list) or not all(isinstance(f, dict) for f in self.feeds):
+                raise TypeError("its record of timetables is not a list of records")
         except BaseException:  # not a city file, or a damaged one: the caller says so and skips it
             self.db.close()
             raise
         self.built_at: str = meta.get("built_at", "")
+        self.from_release: bool = meta.get("channel") == CHANNEL  # published on the data release, not built by the user
         # written by the build from the data set's definition; files built before that fall back to config.py
         self.timezone: str = meta.get("timezone", "Europe/Warsaw")
         self.notes: tuple[str, ...] = (tuple(json.loads(meta["notes"])) if "notes" in meta
@@ -68,7 +73,11 @@ class City:
         if not f.exists():
             raise FileNotFoundError(f'no data file for "{city_id}" at {f} '
                                     f"(download it: poland-transit-mcp download {city_id}, or build it: poland-transit-mcp build {city_id} --download)")
-        return City(f)
+        city = City(f)
+        if city.id != city_id:  # its answers would carry one city's id and another's data
+            city.db.close()
+            raise ValueError(f"{f} is the file of another city, {quoted(city.id)}")
+        return city
 
     @property
     def graph(self) -> WalkGraph:
@@ -165,8 +174,13 @@ class City:
             return f"No timetable data for {self.id} ({why}). Only map and walking data are available."
         v = self.validity
         if date and v and not (v[0] <= date <= v[1]):
-            return (f"Requested date {fmt_date(date)} is outside the loaded timetable "
+            note = (f"Requested date {fmt_date(date)} is outside the loaded timetable "
                     f"({fmt_date(v[0])}..{fmt_date(v[1])}); no departures are shown for it.")
+            if v[1] < now_local().date:  # a client's user does not see the start-up line that says this
+                note += (" It has ended: restart the server to renew it (if that does not help, run "
+                         f"`poland-transit-mcp download {self.id}` first)."
+                         if self.from_release else " It has ended: build this city's file again.")
+            return note
         return None
 
     def partial_note(self, date: int) -> str | None:
