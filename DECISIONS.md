@@ -163,7 +163,7 @@ One line each: what was chosen, and why.
 - **`data-latest` is the channel for format 1:** city files whose `schema_version` is `"1"` (written by `build_city.py`), the format 0.5.x servers read. From 0.5.8 a download of any other format is refused; a file already on disk is not checked, and 0.5.7 does not check at all.
 - **A build that 0.5.x cannot read gets a new tag** (for example `data-v2`), and the client that reads it points there. `data-latest` is then kept for 0.5.x until it is retired.
 - **Retiring a channel means removing its assets:** an old client then gets a 404 for the file, which it reports, not a file it misreads.
-- **A server downloads the city files it does not have, and renews one whose timetable has ended** (from 0.5.8; `--no-download` turns both off). 0.5.7 never replaces a file; only its `download` command does.
+- **A server downloads the city files it does not have, and renews one whose timetable has ended** (from 0.5.8; `--no-download` turns both off). 0.5.7 does not renew files: only its `download` command replaces one, or a start that downloads a missing file while the user's own build of it ends.
   - Only a file that says it came from the release (`channel`, below) is renewed, so a file that a user built is never replaced. 0.5.7's downloads carry that mark too.
   - Only when one of its timetables has ended: a normal start makes no request. The request asks for a file newer than the one on disk.
   - Only by a file in which an ended timetable is current again and none got worse: "a later end date" alone would accept a file whose only feed is missing, and the number of timetables alone would stop the renewal when the project drops a feed.
