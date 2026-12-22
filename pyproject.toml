@@ -48,6 +48,11 @@ poland-transit-mcp = "poland_transit_mcp.cli:main"
 requires = ["hatchling>=1.27"]
 build-backend = "hatchling.build"
 
+# the same line as [build-system] requires: this puts the build backend into uv.lock, and release.yml builds with the
+# versions and hashes that are there (newer ones: uv lock --upgrade-package hatchling)
+[dependency-groups]
+build = ["hatchling>=1.27"]
+
 [tool.hatch.build.targets.wheel]
 packages = ["src/poland_transit_mcp"]
 
@@ -55,9 +60,8 @@ packages = ["src/poland_transit_mcp"]
 [tool.hatch.build.targets.sdist]
 exclude = ["/data-inputs"]
 
-# While poland-transit-mcp-engine is not on PyPI, uv takes it from engine/ (built with the Rust toolchain
-# only when the `fast` extra is requested). PyPI installs ignore this; uv installs from git or a local path
-# build the engine from engine/ (needs Rust).
+# In a clone, uv takes poland-transit-mcp-engine from engine/ (built with the Rust toolchain, only when the `fast`
+# extra is requested), and so do uv installs from git or a local path. PyPI installs ignore this and take the wheel.
 [tool.uv.sources]
 poland-transit-mcp-engine = { path = "engine" }
 

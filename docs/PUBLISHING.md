@@ -59,8 +59,8 @@ Both packages come from one workflow, run on a release tag (`vX.Y.Z`, the versio
    --data-dir DIR --no-download`. The start-up line should say `search engine: rust`. (Without city files the
    server stops before that line.)
 
-**By hand, if the workflow cannot run:** from a clean clone of the tag, `uv build --sdist --wheel` for the server
-and `uvx maturin sdist` in `engine/` for the engine's source, then `uv publish` with a PyPI token, naming only the
+**By hand, if the workflow cannot run:** from a clean clone of the tag, the two commands of the workflow's `server` job for the
+server (`uv export …`, then `uv build … --require-hashes`, so the build tools are the locked ones) and `uvx maturin sdist` in `engine/` for the engine's source, then `uv publish` with a PyPI token, naming only the
 `*.whl` and `*.tar.gz` files. Installing the engine from that source upload needs a Rust toolchain until the
 workflow adds its wheels (run it with "engine" ticked, as PyPI already has that version).
 
