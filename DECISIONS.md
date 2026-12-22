@@ -148,7 +148,7 @@ One line each: what was chosen, and why.
   - No place names, coordinates or query text, and no exception messages, which can quote them. Trips are locations.
   - Durations in seconds, as OpenTelemetry's conventions ask, with explicit buckets around the 300 ms and 1 s targets.
   - Logs stay plain stderr lines: the start-up and memory-budget lines are few, and traces carry the per-call detail.
-- **Missing city files** are downloaded from the `data-latest` release on first start (`--no-download` turns this off), so a new user needs a single command once the data release is published.
+- **Missing city files** are downloaded from the `data-latest` release on first start (`--no-download` turns this off), so a new user needs a single command.
 - **Streamable HTTP** (`--http PORT`) is stateless and returns JSON responses, bound to 127.0.0.1 by default. `--host` binds another address for a container that a gateway calls on a private network. The server stays without authentication (the gateway's job), warns at start when not on loopback, and refuses `--host` without `--http`.
 - **One SQLite connection per city file, locked per statement** (`shared_db.py`):
   - Tool calls run in a pool of worker threads (40 by default), several at once over `--http`. A sqlite3 connection that two threads use at the same time fails with `InterfaceError` or returns wrong rows: 32 of 60 `departures` calls, fired 20 at a time, failed on a national rail layer.
