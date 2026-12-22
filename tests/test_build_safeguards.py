@@ -107,6 +107,24 @@ def test_a_refused_build_names_failed_downloads_and_the_kept_file_s_expiry(tmp_p
     assert "WARNING: kept file: Test GTFS (A): ends on" in log
 
 
+@pytest.mark.parametrize("answers", [[False, True], [False, False]])
+def test_a_map_from_the_second_source_is_not_called_a_previous_file(tmp_path, monkeypatch, capsys, answers):
+    first, second = (build_city.osm_url(tpl, "pomorskie") for tpl in build_city.OSM_SOURCES)
+    monkeypatch.setattr(build_city, "FAILED_DOWNLOADS", ["https://example.invalid/feed.zip"])
+    results = iter(answers)
+
+    def download(url, dest):  # as build_city.download: a failure is remembered
+        if not (ok := next(results)):
+            build_city.FAILED_DOWNLOADS.append(url)
+        return ok
+
+    monkeypatch.setattr(build_city, "download", download)
+    build_city.download_osm("pomorskie", tmp_path / "pomorskie.osm.pbf")
+    found = answers[1]
+    assert build_city.FAILED_DOWNLOADS == ["https://example.invalid/feed.zip", *([] if found else [first, second])]
+    assert (f"used {second}, as {first} did not answer" in capsys.readouterr().out) == found
+
+
 def test_a_first_build_writes_and_names_a_missing_feed(tmp_path, capsys):
     out, tmp = tmp_path / "city.sqlite", tmp_path / "city.sqlite.tmp"
     new = [feed("A", status="missing", runs=None)]

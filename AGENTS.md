@@ -93,7 +93,7 @@ uv run poland-transit-mcp build poland --download       # trains + FlixBus; no o
 | `zakopane` | małopolskie | about 2 min, 6.1 MB | the timetable needs two builds: one for the map, then `scripts/zakopane_gtfs.py` on the transcription in `data-inputs/zakopane/transcribe/`, then the build again (the steps are in that folder's README; the `city-data` workflow runs them) |
 
 - Build flags: `--download` fetches the OSM extract and GTFS feeds first (omit it to reuse files in
-  `data/raw/`), `--skip-gtfs`, `--force` (see the next point), `--data-dir` (the data root, default `./data`, with `raw/`, `work/` and `cities/`;
+  `data/raw/`), `--skip-gtfs`, `--force` (see the next point), `--channel` (only for files built for a release: leave it out), `--data-dir` (the data root, default `./data`, with `raw/`, `work/` and `cities/`;
   the server's `--data-dir` is the `cities/` folder itself).
 - **A rebuild does not replace a good city file with a worse one.** The build compares its new file with the current
   `<city>.sqlite` in the data dir, if there is one. When a feed that was `ok` there is now missing, broken or skipped

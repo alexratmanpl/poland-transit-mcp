@@ -79,6 +79,15 @@ def test_a_data_set_from_a_file_is_built_and_served_without_it(built):
     assert (entry["city"], entry["timezone"], entry["notes"]) == ("testland", "Europe/Prague", ["Synthetic Czech trains."])
 
 
+def test_only_a_build_for_a_release_marks_its_file(built):
+    """The mark tells a file that came from the release from one its user built, which has none."""
+    meta = lambda: dict(sqlite3.connect(built / "testland.sqlite").execute("SELECT key, value FROM meta"))  # noqa: E731
+    assert "channel" not in meta()
+    build_main(["testland", "--datasets", str(built.parents[1] / "datasets.json"), "--data-dir", str(built.parent), "--channel", "data-latest"])
+    assert meta()["channel"] == "data-latest"
+    assert City.open(built, "testland").id == "testland"  # and the server opens it
+
+
 def test_the_layer_is_named_when_several_are_loaded(built, tmp_path):
     _, _, poland = build_national_fixture(tmp_path / "pl")
     server = create_server(CityPool({"testland": City.open(built, "testland"), "poland": poland}, 1000))

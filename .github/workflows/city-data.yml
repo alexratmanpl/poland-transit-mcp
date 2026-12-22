@@ -61,27 +61,42 @@ jobs:
         id: published
         # the build compares its new file with this one and refuses a worse one (exit code 3), so the upload below
         # never replaces a good file with one that lost a timetable; none is published yet on the first run. Only a
-        # release without this city's file counts as "nothing to compare with": any other failure (the release
-        # missing or unreadable, a network error, a failed download) fails the step, so the comparison is never
-        # skipped silently
+        # release without this city's file counts as "nothing to compare with", with a warning once other cities are
+        # published: any other failure (the release missing or unreadable, a network error, a failed download) fails
+        # the step, so the comparison is never skipped silently. An upload that stopped half way (see the upload job)
+        # can leave the city's file under its temporary name: it counts when the marker says that it was checked
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
           CITY: ${{ matrix.city }}
         run: |
           mkdir -p data/cities
-          if ! names=$(gh release view data-latest --json assets --jq '.assets[].name'); then
+          if ! names=$(gh release view data-latest --json assets --jq '.assets[] | select(.state == "uploaded") | .name'); then
             echo "::error::could not read the assets of the data-latest release"
             exit 1
           fi
-          if grep -qxF -- "$CITY.sqlite.gz" <<<"$names"; then  # no pipe: a long listing cannot fail it under pipefail
-            gh release download data-latest -p "$CITY.sqlite.gz" -D data/cities
+          has() { grep -qxF -- "$1" <<<"$names"; }  # no pipe: a long listing cannot fail it under pipefail
+          from=
+          if has "$CITY.sqlite.gz"; then
+            from=$CITY.sqlite.gz
+          elif has "$CITY.sqlite.gz.new" && has replacement-in-progress.txt; then
+            from=$CITY.sqlite.gz.new
+            echo "::warning::$CITY: an earlier upload stopped half way; comparing with $from"
+          elif has "$CITY.sqlite.gz.sha256"; then
+            echo "::error::$CITY.sqlite.gz is gone from data-latest, but its .sha256 is there: attach the file again, or delete the .sha256 to publish the city as new"
+            exit 1
+          elif [ -n "$names" ]; then
+            echo "::warning::$CITY has no published file: nothing to compare with"
+          else
+            echo "nothing is published yet: nothing to compare with"
+          fi
+          if [ -n "$from" ]; then
+            gh release download data-latest -p "$from" -O "data/cities/$CITY.sqlite.gz"
             gunzip -f "data/cities/$CITY.sqlite.gz"
             echo "found=yes" >> "$GITHUB_OUTPUT"
-          else
-            echo "no published $CITY.sqlite: nothing to compare with"
           fi
-      - run: uv run poland-transit-mcp build ${{ matrix.city }} --download
+      # --channel marks the file as one from this release, so that a server can tell it from a file its user built
+      - run: uv run poland-transit-mcp build ${{ matrix.city }} --download --channel data-latest
       - name: Check the build
         run: |
           uv run python scripts/measure.py --cities ${{ matrix.city }} --trips 50 > measure.json
@@ -123,6 +138,9 @@ jobs:
   # any other file stops the whole upload before anything is attached. When only one city built, nothing is
   # attached: download-artifact unpacks a lone matching artifact into out/ without its folder, so the file is no
   # longer tied to its artifact's name, and the upload stops with an error saying so.
+  # A published file is replaced only by a whole one: the new files are uploaded under temporary names and compared
+  # with GitHub's own sha256 first. If the job stops while they take their places, run it again, or leave it to the
+  # next run: either finishes the replacement before anything else.
   # With each file goes <city>.sqlite.gz.sha256 (a sha256sum line), in the same upload, and the job summary lists
   # city, sha256 and size with the commit and the run. It identifies a file; it does not sign it, and no client
   # reads it (they ask only for <city>.sqlite.gz).
@@ -206,23 +224,75 @@ jobs:
           # <city>.sqlite.gz.sha256 beside each file, as sha256sum writes it; in sums/, outside out/ (checked above)
           mkdir sums
           rows=()
-          sums=()
           for f in "${files[@]}"; do
             name=${f##*/}
             (cd "${f%/*}" && sha256sum -- "$name") > "sums/$name.sha256"
             read -r hash _ < "sums/$name.sha256"
             size=$(wc -c < "$f")
             rows+=("| ${name%.sqlite.gz} | $hash | $((size)) |")
-            sums+=("sums/$name.sha256")
           done
           if [ "$PUBLISH" = true ]; then
-            gh release upload data-latest "${files[@]}" "${sums[@]}" --clobber
+            # Every file is uploaded as <name>.new and checked against GitHub's own sha256 of it; nothing published is
+            # touched until all of them are whole. Then a marker is attached and, a file at a time, the old asset is
+            # deleted and the new one renamed. A run that stops before the marker changes nothing (its .new files are
+            # dropped by the next run); one that stops after it is finished by the next run, or by this job run again.
+            api="repos/$GH_REPO/releases"
+            marker=replacement-in-progress.txt
+            # sets list: id, name, state, digest of every asset, tab-separated. Call it as a command, never in $( ):
+            # bash drops -e inside a command substitution, and a failed listing would read as an empty release
+            assets() {
+              json=$(gh api "$api/tags/data-latest") && list=$(jq -r '.assets[] | [.id, .name, .state, .digest // ""] | @tsv' <<<"$json")
+            }
+            field() { awk -F'\t' -v f="$1" -v n="$2" '$2 == n { print $f }' <<<"$list"; }  # 1 id, 3 state, 4 digest
+            finish() {  # each <name>.new takes the place of <name>; the marker goes last
+              assets
+              while IFS=$'\t' read -r id name _; do
+                case $name in *.new) ;; *) continue ;; esac
+                old=$(field 1 "${name%.new}")
+                if [ -n "$old" ]; then gh api -X DELETE "$api/assets/$old"; fi
+                # a second try: until the rename the city has no file
+                gh api -X PATCH "$api/assets/$id" -f name="${name%.new}" > /dev/null || {
+                  sleep 5
+                  gh api -X PATCH "$api/assets/$id" -f name="${name%.new}" > /dev/null
+                }
+              done <<<"$list"
+              gh api -X DELETE "$api/assets/$(field 1 "$marker")"
+            }
+            assets
+            if [ -n "$(field 1 "$marker")" ]; then
+              echo "::warning::finishing the replacement that an earlier run began"
+              finish
+            else
+              while IFS=$'\t' read -r id name _; do
+                case $name in *.new) gh api -X DELETE "$api/assets/$id" ;; esac
+              done <<<"$list"
+            fi
+            mkdir new
+            names=()
+            for f in "${files[@]}"; do
+              name=${f##*/}
+              ln "$f" "new/$name.new"
+              ln "sums/$name.sha256" "new/$name.sha256.new"
+              names+=("$name" "$name.sha256")
+            done
+            gh release upload data-latest new/*.new
+            assets
+            for n in "${names[@]}"; do
+              read -r hash _ < <(sha256sum < "new/$n.new")
+              if [ "$(field 3 "$n.new")" != uploaded ] || [ "$(field 4 "$n.new")" != "sha256:$hash" ]; then
+                echo "::error::$n.new did not arrive whole: the published files are unchanged"
+                exit 1
+              fi
+            done
+            echo "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID" > "new/$marker"
+            gh release upload data-latest "new/$marker"
+            finish
             title="Attached to data-latest"
           else
             echo "::notice::a rehearsal: nothing was attached (tick \"publish\" to attach the files)"
             title="Rehearsal: built and checked, not attached"
           fi
-          # written only once the upload has returned
+          # written only once every file is in place
           {
             echo "### $title"
             echo "| city | sha256 | bytes |"

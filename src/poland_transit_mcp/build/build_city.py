@@ -356,6 +356,20 @@ class Builder:
         return pid
 
 
+def download_osm(region: str, dest: Path) -> None:
+    """Fetches a region's OSM extract from the first source that answers."""
+    failed = []
+    for tpl in OSM_SOURCES:
+        url = osm_url(tpl, region)
+        log(f"downloading {url}")
+        if download(url, dest):
+            for u in failed:  # nothing older was used, so finish() must not say so
+                FAILED_DOWNLOADS.remove(u)
+                log(f"used {url}, as {u} did not answer")
+            return
+        failed.append(url)
+
+
 def download_feeds(city: CityConfig, raw: Path) -> None:
     for f in city.feeds:
         if f.local:  # not downloadable: made by a local script
@@ -427,10 +441,13 @@ def clock_problems(city: CityConfig, raw: Path, feeds: list[dict]) -> list[str]:
     return out
 
 
-def dataset_meta(city: CityConfig) -> dict[str, str]:
-    """What the server needs from the data set's definition, kept in the file so it needs no definitions file."""
+def dataset_meta(city: CityConfig, channel: str | None = None) -> dict[str, str]:
+    """What the server needs from the data set's definition, kept in the file so it needs no definitions file; and,
+    in a file built for publication, the release it is for (`channel`): it tells a downloaded file from one that the
+    user built, which has no such row."""
     return {"timezone": city.timezone, "notes": json.dumps(list(city.notes), ensure_ascii=False),
-            "intercity_notes": json.dumps(list(city.intercity_notes), ensure_ascii=False)}
+            "intercity_notes": json.dumps(list(city.intercity_notes), ensure_ascii=False),
+            **({"channel": channel} if channel else {})}
 
 
 def refuse_wrong_clocks(db: sqlite3.Connection, tmp: Path, city: CityConfig, raw: Path, feeds: list[dict]) -> None:
@@ -471,7 +488,7 @@ def finish(db: sqlite3.Connection, tmp: Path, out: Path, feeds: list[dict], forc
         log(line)
 
 
-def build_national(city: CityConfig, root: Path, fetch: bool, force: bool = False) -> None:
+def build_national(city: CityConfig, root: Path, fetch: bool, force: bool = False, channel: str | None = None) -> None:
     """The national layer: the feeds' stations, trains and coaches, with foot transfers between
     nearby stations along a straight line × 1.3. No map, no walking graph, no places."""
     raw, out_dir = root / "raw", root / "cities"
@@ -494,7 +511,7 @@ def build_national(city: CityConfig, root: Path, fetch: bool, force: bool = Fals
         "city": city.id, "name": city.name, "bbox": json.dumps(bbox), "kind": "national",
         "built_at": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
         "osm": json.dumps({}), "feeds": json.dumps(feeds, ensure_ascii=False), "schema_version": "1",
-        **dataset_meta(city),
+        **dataset_meta(city, channel),
     }.items():
         db.execute("INSERT INTO meta(key, value) VALUES (?, ?)", (k, v))
     finish(db, tmp, out, feeds, force)
@@ -510,6 +527,9 @@ def main(argv: list[str] | None = None) -> None:
     ap.add_argument("--data-dir", default="data", help="root for raw/, work/ and cities/ (default ./data)")
     ap.add_argument("--datasets", metavar="FILE", default=None,
                     help=f"JSON file defining more data sets (datasets.py); default ${datasets.ENV}")
+    ap.add_argument("--channel", metavar="NAME", default=None,
+                    help="mark the file as built for this release (the city-data workflow passes data-latest); leave it "
+                         "out for a file of your own")
     a = ap.parse_args(argv)
     try:
         known = datasets.registry(a.datasets)
@@ -520,7 +540,7 @@ def main(argv: list[str] | None = None) -> None:
     city = known[a.city]
     root = Path(a.data_dir).resolve()
     if city.national:
-        build_national(city, root, a.download, a.force)
+        build_national(city, root, a.download, a.force, a.channel)
         return
     require_osmium()  # fail fast, before any download, with an install hint
     raw, work, out_dir = root / "raw", root / "work" / city.id, root / "cities"
@@ -528,10 +548,7 @@ def main(argv: list[str] | None = None) -> None:
         d.mkdir(parents=True, exist_ok=True)
     osm_file = raw / "osm" / f"{city.osm_region}.osm.pbf"
     if a.download:
-        for tpl in OSM_SOURCES:
-            log(f"downloading {osm_url(tpl, city.osm_region)}")
-            if download(osm_url(tpl, city.osm_region), osm_file):
-                break
+        download_osm(city.osm_region, osm_file)
         download_feeds(city, raw)
     if not osm_file.exists():
         sys.exit(f"missing {osm_file} (run with --download)")
@@ -581,7 +598,7 @@ def main(argv: list[str] | None = None) -> None:
                            "downloaded_at": osm_dl.get("downloaded_at"), "timestamp": ts[1] if ts else "unknown",
                            "attribution": OSM_ATTRIBUTION}),
         "feeds": json.dumps(feeds, ensure_ascii=False), "schema_version": "1",
-        **dataset_meta(city),
+        **dataset_meta(city, a.channel),
     }.items():
         db.execute("INSERT INTO meta(key, value) VALUES (?, ?)", (k, v))
     finish(db, tmp, out, feeds, a.force)
