@@ -273,7 +273,7 @@ files there would be served silently); builds (network, about 1 GB in `data/` fo
 | `--cities a,b` / `all` | `POLAND_TRANSIT_CITIES` | cities to serve (default: every `.sqlite` in the data dir) |
 | `build ID --datasets FILE` | `POLAND_TRANSIT_DATASETS` | build a data set defined in a JSON file instead of `config.py` (`datasets.py`; the server needs no such file) |
 | `--data-dir DIR` | `POLAND_TRANSIT_DATA` | the folder with the `.sqlite` city files. (`build --data-dir` is different: the data root holding `raw/`, `work/` and `cities/`, default `./data`) |
-| `--no-download` | | never fetch missing files (always use it until the release exists) |
+| `--no-download` | | never fetch city files: neither missing ones, nor newer ones at start for downloaded files whose timetable has ended |
 | `--memory-budget MB` | `POLAND_TRANSIT_MEMORY_MB` | memory target; default 480 |
 | `--days-kept N` | `POLAND_TRANSIT_DAYS_KEPT` | dates each city keeps built (at least 1; default 2); over the budget they are dropped, down to one a city, before cities are unloaded |
 | `--warm-days N` | `POLAND_TRANSIT_WARM_DAYS` | dates the start-up warm-up builds for each city, breadth-first, within 70 % of the budget (at least 1; default 1; at most `--days-kept`) |

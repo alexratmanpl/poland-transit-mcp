@@ -26,7 +26,7 @@ For people and for agents. The [Reference](#reference) at the end is generated f
   across. `from`, `to` and `point` also take a place name (Polish names match best; diacritics are optional).
   Among comparable matches the one nearer the city's centre wins (its main station: "<city> Główny" or
   "Centralna", or the station named after the city; else the middle of the file's box), and the city's name before
-  a stop's name is no part of it ("Rondo" in Katowice is the stop "Katowice Rondo"). When the match is over 10 km
+  a stop's name is no part of it ("Rondo" in Katowice is the stop "Katowice Rondo"). When the match is over 5 km
   from the centre, or another place over 1 km away scored about the same, the answer's `note` says which place was
   taken, how far from the centre, and the other place (`"Ratusz" matched Ratusz (landmark), 25 km from the centre
   (Katowice); nearer: Dawny ratusz (landmark, 5.6 km)`). `find_places` without `near` ranks the same way.

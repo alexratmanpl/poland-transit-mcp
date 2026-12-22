@@ -5,14 +5,20 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Ver
 ## Unreleased
 
 ### Security
+- **`--http` refuses a request over 64 kB.** The limit was the MCP SDK's 4 MB; the largest valid call is about 10 kB.
 - **SECURITY.md says where a default install takes city files from.** With the `data-latest` release published, the server downloads a missing city file it is asked for from that release over https. The file is not checked against a checksum or signature, its unpacked size is not capped, and anyone with write access to the repository can replace it. The text says how to take no file from the release: pass `--no-download` and use files you built.
 
 ### Fixed
-- **Pedestrian streets are found by name.** The build left every named `highway=pedestrian` street out of a city's places, as it does with park paths, so the main streets of old towns were missing: "Długa" in Gdańsk meant a street 6 km away, "Szeroka" in Toruń one almost 10 km away, and Długi Targ was not there. They are places now. City files have to be rebuilt.
+- **A download that is not the city's file is not saved.** An empty or wrong answer was stored as the city file, and the next start skipped the city. A download must now be a readable city file of the id asked for, in a format this version reads, and at most 1 GiB unpacked.
+- **A city file under another city's name is refused.** Its answers carried one city's id and another's data. A malformed record of timetables now skips that city instead of ending the server.
+- **A place name that matched badly says so more often.** The note about a far match starts at 5 km from the centre instead of 10, and a name that matched only inside a word ("Molo" in "Samolot") is said to have. Names in the note are quoted and cut to 80 characters.
+- **A malformed timetable tells the client to rebuild or download the file.** It was told to try other arguments.
+- **Pedestrian streets are found by name.** The build left every named `highway=pedestrian` street out of a city's places, as it does with park paths, so the main streets of old towns were missing: "Długa" in Gdańsk meant a street 6 km away, "Szeroka" in Toruń one almost 10 km away, and Długi Targ was not there. They are places now. Squares that are mapped only as areas are still left out. City files have to be rebuilt.
 - **A refused timetable leaves nothing behind.** When the build refused a feed part of the way through (a line over 4 MB, for example), the stops, routes and calendar that it had already read stayed in the city file: the undo needs SQLite's journal, and the build had turned it off. The journal is now kept in memory.
 - **A city that is not published no longer stops the downloads after it.** The first 404 ended the download, so with `--cities all`, `poland` (sorted before `poznan`, and never published) kept `poznan`, `torun`, `warszawa`, `wroclaw` and `zakopane` from being fetched. A 404 now skips only that city: it is logged, the others are fetched, and a last line says which cities were saved and which were not found. Any other failure stops the download as before. `download` exits 1 when a city named on its command line did not arrive. With no list it asks for every built-in city, and exits 1 when any of them but the national layer `poland`, which is not published, did not arrive.
 
 ### Added
+- **A downloaded city file is renewed when its timetable has ended.** At start, the server asks the `data-latest` release for a newer file, and uses it only when it has more current timetables and lost none. A file that you built is never replaced, and `--no-download` turns this off. All renewals of one start take at most 20 seconds; whatever fails, the server starts with the file it has and names the command to run.
 - **The Zakopane transcription is in the repository.** The input of `scripts/zakopane_gtfs.py`, two readings of the 16 timetable pages of the town's lines 10–18 (one JSON file per page, folders `A` and `B`), is in `data-inputs/zakopane/transcribe/`, with a README on its source: the timetables the town publishes as image PDFs on zakopane.pl, credited to Gmina Miasto Zakopane. The folder is left out of the sdist (the wheel holds only the package).
 
 ### Build
