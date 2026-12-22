@@ -21,6 +21,9 @@ on:
     paths: ["engine/**", "src/**", "pyproject.toml", "uv.lock", ".github/workflows/release.yml"]
 permissions:
   contents: read
+# no job here restores or saves the Actions cache: other workflows on main can write it, and what a release builds with
+# must not come from them
+cache-mode: none
 jobs:
   # Decides whether the engine's wheels are built: a server-only release then waits on no macOS runner.
   # Built when PyPI answers 404 for the engine's version (engine/pyproject.toml, the version maturin publishes), when
@@ -87,6 +90,7 @@ jobs:
         with:
           name: wheels-linux-${{ matrix.target }}
           path: engine/dist
+          if-no-files-found: error
   macos:
     needs: engine
     if: needs.engine.outputs.build == 'true'
@@ -110,6 +114,7 @@ jobs:
         with:
           name: wheels-macos-${{ matrix.target }}
           path: engine/dist
+          if-no-files-found: error
   windows:
     needs: engine
     if: needs.engine.outputs.build == 'true'
@@ -126,6 +131,7 @@ jobs:
         with:
           name: wheels-windows-x64
           path: engine/dist
+          if-no-files-found: error
   sdist:
     needs: engine
     if: needs.engine.outputs.build == 'true'
@@ -142,18 +148,28 @@ jobs:
         with:
           name: sdist
           path: engine/dist
+          if-no-files-found: error
   server:
     runs-on: ubuntu-24.04
+    outputs:
+      artifact: ${{ steps.upload.outputs.artifact-id }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
       - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951  # v10.4.2
         with:
           python-version: "3.11"
-      - run: uv build --sdist --wheel --out-dir dist
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
+          version: "0.13.12"  # the newest one whose checksum this version of the action has
+          require-checksums: true
+      # the build backend writes the wheel, so it comes from uv.lock, with its hashes (dependency group "build")
+      - run: |
+          uv export --locked --only-group build --no-emit-project -o "$RUNNER_TEMP/build-constraints.txt"
+          uv build --sdist --wheel --out-dir dist --build-constraints "$RUNNER_TEMP/build-constraints.txt" --require-hashes
+      - id: upload
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
         with:
           name: server
           path: dist/*
+          if-no-files-found: error
   # the Linux wheel, installed next to the server, must give the same answers (tests/test_engine.py); when the engine
   # was not built, the wheel PyPI has for its version is tested instead
   check:
@@ -169,6 +185,8 @@ jobs:
       - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951  # v10.4.2
         with:
           python-version: "3.11"
+          version: "0.13.12"  # the newest one whose checksum this version of the action has
+          require-checksums: true
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333  # v8.0.2
         if: needs.linux.result == 'success'
         with:
@@ -185,10 +203,16 @@ jobs:
       - run: uv run pytest -q
   publish:
     # a status function in the condition lets it run when the engine's jobs were skipped; !failure() and
-    # !cancelled(): never when a needed job failed or the run was cancelled
+    # !cancelled(): never when a needed job failed or the run was cancelled. Neither notices one cancelled job in a run
+    # that goes on (GitHub cancels a job that finds no runner), so an engine that was to be built must have succeeded
+    # everywhere
     if: >-
       !failure() && !cancelled()
       && needs.server.result == 'success' && needs.check.result == 'success'
+      && needs.server.outputs.artifact != ''
+      && (needs.engine.outputs.build == 'false'
+          || (needs.linux.result == 'success' && needs.macos.result == 'success'
+              && needs.windows.result == 'success' && needs.sdist.result == 'success'))
       && github.event_name == 'workflow_dispatch' && inputs.publish && startsWith(github.ref, 'refs/tags/v')
     needs: [engine, server, linux, macos, windows, sdist, check]
     runs-on: ubuntu-24.04
@@ -196,16 +220,36 @@ jobs:
     permissions:
       id-token: write  # PyPI Trusted Publishing
     steps:
+      # by id, not by name: another job of this run can replace or add an artifact (`check` runs every test dependency),
+      # but it cannot change the one that `server` uploaded
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333  # v8.0.2
         with:
+          artifact-ids: ${{ needs.server.outputs.artifact }}
           path: dist
           merge-multiple: true
-      - name: The tag matches the server's version
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333  # v8.0.2
+        if: needs.engine.outputs.build == 'true'
+        with:
+          pattern: "{wheels-*,sdist}"
+          path: engine-dist
+          merge-multiple: true
+      - name: The tag matches the server's version, and a built engine is complete
         env:
           TAG: ${{ github.ref_name }}
+          ENGINE: ${{ needs.engine.outputs.build }}
         run: |
+          if [ "$ENGINE" = true ]; then cp engine-dist/poland_transit_mcp_engine-* dist/; fi  # nothing else from there
           ls dist
           test -f "dist/poland_transit_mcp-${TAG#v}-py3-none-any.whl" || { echo "::error::no server wheel for $TAG"; exit 1; }
+          if [ "$ENGINE" = true ]; then
+            shopt -s nullglob
+            wheels=(dist/poland_transit_mcp_engine-*.whl)  # Linux and macOS for two processors each, and Windows
+            sources=(dist/poland_transit_mcp_engine-*.tar.gz)
+            if [ ${#wheels[@]} -ne 5 ] || [ ${#sources[@]} -ne 1 ]; then
+              echo "::error::the engine has ${#wheels[@]} wheels and ${#sources[@]} source archives, not 5 and 1"
+              exit 1
+            fi
+          fi
       - uses: pypa/gh-action-pypi-publish@7245906fb61fa33a13554f9d5fb856fe61758086  # v1.14.3
         with:
           skip-existing: true  # a file PyPI already has (an earlier upload of this version) is skipped, the rest added
