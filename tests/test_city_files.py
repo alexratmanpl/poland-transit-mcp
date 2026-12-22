@@ -123,3 +123,23 @@ def test_a_transfer_naming_a_missing_stop_is_refused(city_dir, tmp_path, column)
     c = tampered(city_dir, tmp_path, (f"UPDATE transfers SET {column} = -3 WHERE {column} = (SELECT MIN({column}) FROM transfers)", ()))
     with pytest.raises(ValueError, match="timetable is malformed \\(a foot transfer .* the file does not have\\)"):
         c.tt
+
+
+def test_a_file_of_another_city_is_refused(city_dir, tmp_path):
+    shutil.copy(city_dir / "testowo.sqlite", tmp_path / "gdansk.sqlite")
+    with pytest.raises(ValueError, match='is the file of another city, "testowo"'):
+        City.open(tmp_path, "gdansk")
+
+
+@pytest.mark.parametrize("feeds", ['["ok"]', '{"key": "T"}', "7"])
+def test_a_malformed_record_of_timetables_stops_that_city_only(city_dir, tmp_path, capsys, feeds):
+    """It used to end the server with an AttributeError."""
+    from poland_transit_mcp import cli
+    shutil.copy(city_dir / "testowo.sqlite", tmp_path / "testowo.sqlite")
+    with sqlite3.connect(tmp_path / "testowo.sqlite") as db:
+        db.execute("UPDATE meta SET value = ? WHERE key = 'feeds'", (feeds,))
+    db.close()
+    with pytest.raises(SystemExit):
+        cli.main(["--data-dir", str(tmp_path), "--no-download"])
+    err = capsys.readouterr().err
+    assert "skipping testowo" in err and "no city data found" in err

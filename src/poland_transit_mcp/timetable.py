@@ -15,6 +15,7 @@ from dataclasses import dataclass, field
 import numpy as np
 
 from . import engine, telemetry
+from .errors import Refused
 from .geo import LatLon, decode_parts
 from .shared_db import SharedConnection
 from .text import fold
@@ -31,8 +32,9 @@ NEXT_DAY_HORIZON = 6 * 3600  # next-day trips starting before this are part of a
 STOP_IDX_SLACK = 1000
 
 
-def malformed(what: str) -> ValueError:
-    return ValueError(f"timetable is malformed ({what}); rebuild or re-download the city file")
+def malformed(what: str) -> Refused:
+    """Refused, so that the caller is told what to do about the file, not to try other arguments."""
+    return Refused(f"timetable is malformed ({what}); rebuild or re-download the city file")
 
 
 @dataclass(slots=True)

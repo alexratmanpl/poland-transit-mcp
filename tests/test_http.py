@@ -57,6 +57,13 @@ def test_get_and_delete_are_refused_with_405(client, method, path):
         assert c.post("/mcp", json=INIT, headers=HEADERS).status_code == 200  # POST still answers
 
 
+def test_a_request_larger_than_any_valid_call_is_refused(client):
+    with client("127.0.0.1") as c:
+        for size, status in ((web.MAX_BODY // 2, 200), (web.MAX_BODY + 1, 413)):
+            body = {**INIT, "params": {**INIT["params"], "clientInfo": {"name": "t" * size, "version": "0"}}}
+            assert c.post("/mcp", json=body, headers=HEADERS).status_code == status, size
+
+
 def test_an_unknown_prompt_or_resource_over_http_never_reaches_the_log(client, caplog, capsys):
     secret = "SECRET-HOME-ADDRESS-12"
     with client("127.0.0.1") as c, caplog.at_level(logging.DEBUG):

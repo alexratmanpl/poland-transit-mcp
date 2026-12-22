@@ -50,6 +50,9 @@ def named(city_dir, tmp_path_factory) -> City:
     # "Targowa Główna": a street "Główna" after the name is not the main one
     place("stop", "Targowa Główna", at(3, 4), {"stop_id": "T:TG"})
     place("landmark", "Targowa", [c_lat - 15 * KM_SOUTH, c_lon], {"wikipedia": "pl:Targowa"})
+    # "Wodociąg": 6 km out, no other. "Molo" is only inside "Samolot"
+    place("landmark", "Wodociąg", [c_lat - 6 * KM_SOUTH, c_lon])
+    place("attraction", "Samolot MiG", at(3, 2))
     # "Brama": two of the same kind, as far from the centre, 2 km apart
     place("landmark", "Brama", at(12, 0))
     place("landmark", "Brama", at(2, 14))
@@ -86,26 +89,41 @@ def test_the_main_one_of_a_name_beats_a_far_place_of_the_bare_name(named):
 def test_a_far_match_says_how_far_from_the_centre(named):
     _, label, hit = resolve_point(named, "Kopiec")
     assert label == "Kopiec"
-    assert hit["match_note"] == '"Kopiec" matched Kopiec (landmark), 20 km from the centre (Testowo Główne)'
+    assert hit["match_note"] == '"Kopiec" matched "Kopiec" (landmark), 20 km from the centre (Testowo Główne)'
+
+
+def test_a_match_over_5_km_out_is_said_to_be_far(named):
+    assert "6.0 km from the centre" in resolve_point(named, "Wodociąg")[2]["match_note"]
+
+
+def test_a_match_inside_a_word_is_said_to_be_one(named):
+    _, label, hit = resolve_point(named, "Molo")
+    assert label == "Samolot MiG" and hit["match_note"].endswith("; the name matched only inside a word")
+    assert "match_note" not in resolve_point(named, "Samol")[2]  # the start of a word is a clear match
+
+
+def test_a_long_name_from_the_data_is_cut_in_the_note(named):
+    note = places.match_note(named, "x", [(1, "landmark", "x" + "y" * 5000, 0.0, 0.0, None, None, None, 9000.0)])
+    assert len(note) < 250
 
 
 def test_a_far_match_names_a_nearer_place(named, monkeypatch):
     monkeypatch.setattr(places, "CENTRE_MAX", 0)  # no pull to the centre: the far Ratusz (Wikipedia) wins
     _, _, hit = resolve_point(named, "Ratusz")
-    assert hit["match_note"] == ('"Ratusz" matched Ratusz (landmark), 15 km from the centre (Testowo Główne); '
-                                 "nearer: Ratusz (landmark, 0.3 km)")
+    assert hit["match_note"] == ('"Ratusz" matched "Ratusz" (landmark), 15 km from the centre (Testowo Główne); '
+                                 'nearer: "Ratusz" (landmark, 0.3 km)')
 
 
 def test_another_place_with_about_the_same_score_is_named(named):
     _, label, hit = resolve_point(named, "Brama")
     assert label == "Brama"
-    assert hit["match_note"].startswith('"Brama" matched Brama (landmark), 1.0 km from the centre (Testowo Główne); '
-                                        "also: Brama (landmark, ")
+    assert hit["match_note"].startswith('"Brama" matched "Brama" (landmark), 1.0 km from the centre (Testowo Główne); '
+                                        'also: "Brama" (landmark, ')
 
 
 def test_the_note_reaches_the_answer(named):
     r = walk_route(named, "Brama", at(2, 2))
-    assert r["distance_m"] and r["note"].startswith('"Brama" matched Brama (landmark)')
+    assert r["distance_m"] and r["note"].startswith('"Brama" matched "Brama" (landmark)')
     clear = walk_route(named, "Wiadukt", at(2, 2))
     assert clear["from"]["name"] == "Testowo Wiadukt" and clear["note"] is None
 

@@ -66,7 +66,7 @@ put `--http` behind a gateway, and let the gateway add:
   for room in the memory budget before it builds a date (the budget counts dates held by calls in flight and stays
   a soft target);
 - **a body limit near 64 kB** (a normal call is under 2 kB, the largest, `plan_stations` with 40 stations at their longest, about 10 kB; the
-  server itself accepts up to 4 MB).
+  server itself refuses more than 64 kB, but reads that much first).
 
 - **the client connections themselves**: the gateway holds them, reads each request in full, and opens its own
   connection to the server only to send a complete one (see below).
