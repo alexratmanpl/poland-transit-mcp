@@ -10,6 +10,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Ver
 
 ### Fixed
 - **A download that is not the city's file is not saved.** An empty or wrong answer was stored as the city file, and the next start skipped the city. A download must now be a readable city file of the id asked for, in a format this version reads, and at most 1 GiB unpacked.
+- **A start never replaces a file that you built.** When a city's file was missing and your build of it ended while the server downloaded it, the download replaced the build.
 - **A city file under another city's name is refused.** Its answers carried one city's id and another's data. A malformed record of timetables now skips that city instead of ending the server.
 - **A place name that matched badly says so more often.** A match between 5 and 10 km from the centre is questioned when a nearer place matched too, and a name that matched only inside a word ("Molo" in "Samolot") is said to have. Names in the note are quoted and cut to 80 characters.
 - **A malformed timetable tells the client to rebuild or download the file.** It was told to try other arguments.

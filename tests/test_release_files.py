@@ -66,6 +66,18 @@ def release(monkeypatch):
     return files
 
 
+@pytest.fixture()
+def no_server(monkeypatch):
+    """The start ends once the files would be opened; returns what each file held then."""
+    opened = {}
+
+    def refuse(directory, city):
+        opened[city] = release_files.read_meta(directory / f"{city}.sqlite")["feeds"]
+        raise ValueError("not in this test")
+    monkeypatch.setattr(City, "open", refuse)
+    return opened
+
+
 def names(folder):
     return sorted(p.name for p in folder.iterdir())
 
@@ -199,6 +211,25 @@ def test_a_build_that_ends_during_a_renewal_is_kept(tmp_path, release, monkeypat
     assert "you have replaced it meanwhile" in capsys.readouterr().err
 
 
+@pytest.mark.parametrize("command, kept", [([], True), (["download"], False)])
+def test_a_build_that_ends_while_its_missing_file_is_downloaded_is_kept(tmp_path, release, monkeypatch, no_server, command, kept):
+    """By a start; the `download` command replaces what is there, as asked."""
+    release["gdansk"] = published_file("gdansk", FRESH)
+    answer = net._open
+
+    def build_meanwhile(request, timeout):
+        on_disk(tmp_path, "gdansk", OVER, channel=None)
+        return answer(request, timeout)
+    monkeypatch.setattr(net, "_open", build_meanwhile)
+    if command:
+        cli.main(["download", "gdansk", "--data-dir", str(tmp_path)])
+    else:
+        with pytest.raises(SystemExit):
+            cli.main(["--cities", "gdansk", "--data-dir", str(tmp_path)])
+    assert release_files.read_meta(tmp_path / "gdansk.sqlite")["feeds"] == ([OVER] if kept else [FRESH])
+    assert names(tmp_path) == ["gdansk.sqlite"]
+
+
 def test_a_file_under_another_name_is_not_asked_for(tmp_path, release):
     on_disk(tmp_path, "gdansk", OVER).rename(tmp_path / "my-trip-home.sqlite")
     cli.renew_ended(["my-trip-home"], tmp_path, ask=True)
@@ -212,6 +243,7 @@ def test_what_a_killed_download_left_is_removed_and_a_running_one_is_not(tmp_pat
         p.write_bytes(b"x")
     os.utime(left, (OLD_TIME, OLD_TIME))
     os.utime(other, (OLD_TIME, OLD_TIME))
+    os.utime(running, (time.time() - 1500,) * 2)  # still within a download's time limit
     cli.download(["gdansk"], tmp_path)
     assert names(tmp_path) == [".gdansk.b.part", ".torun.a.part", "gdansk.sqlite"]
 
@@ -231,18 +263,6 @@ def test_the_smallest_file_is_renewed_first(tmp_path, release):
     assert [c for c, _ in release.asked] == ["torun", "gdansk"]
 
 
-@pytest.fixture()
-def no_server(monkeypatch):
-    """The start ends once the files would be opened; returns what each file held then."""
-    opened = {}
-
-    def refuse(directory, city):
-        opened[city] = release_files.read_meta(directory / f"{city}.sqlite")["feeds"]
-        raise ValueError("not in this test")
-    monkeypatch.setattr(City, "open", refuse)
-    return opened
-
-
 def test_a_slow_renewal_does_not_hold_the_start_and_is_there_for_the_next(tmp_path, release, monkeypatch, no_server, capsys):
     path = on_disk(tmp_path, "gdansk", OVER)
     monkeypatch.setattr(cli, "RENEW_WAIT_S", 0.2)
@@ -258,6 +278,7 @@ def test_a_slow_renewal_does_not_hold_the_start_and_is_there_for_the_next(tmp_pa
         cli.main(["--cities", "gdansk", "--data-dir", str(tmp_path)])
     assert time.monotonic() - started < 3 and no_server == {"gdansk": [OVER]}
     assert "goes on in the background" in capsys.readouterr().err
+    assert all(t.daemon for t in threading.enumerate() if t is not threading.main_thread())  # it never keeps a server alive
     arrived.set()
     end = time.monotonic() + 5
     while release_files.read_meta(path)["feeds"] != [FRESH] and time.monotonic() < end:
@@ -266,14 +287,20 @@ def test_a_slow_renewal_does_not_hold_the_start_and_is_there_for_the_next(tmp_pa
 
 
 def test_on_windows_a_download_ends_with_the_wait(tmp_path, release, monkeypatch):
-    deadlines, opened = [], net.urlopen
-    monkeypatch.setattr(net, "urlopen", lambda url, timeout, deadline: deadlines.append(deadline) or opened(url, timeout, deadline))
-    release["gdansk"] = published_file("gdansk", FRESH)
+    """For all cities together: the clock here moves 3 s with each look at it."""
+    asked, opened = [], net.urlopen
+    monkeypatch.setattr(net, "urlopen", lambda url, timeout, deadline: asked.append((timeout, deadline)) or opened(url, timeout, None))
+    release.update({c: published_file(c, FRESH) for c in ("gdansk", "torun")})
+    seen = {}
     for name in ("nt", "posix"):
-        on_disk(tmp_path, "gdansk", OVER)
+        clock = iter(range(0, 1000, 3))
         monkeypatch.setattr(cli, "os", types.SimpleNamespace(**{**vars(os), "name": name}))
-        cli.renew_ended(["gdansk"], tmp_path, ask=True)
-    assert deadlines == [cli.RENEW_WAIT_S, cli.DOWNLOAD_DEADLINE_S] and cli.RENEW_WAIT_S <= 5
+        monkeypatch.setattr(cli, "time", types.SimpleNamespace(monotonic=lambda: next(clock), time=time.time))
+        for c in ("gdansk", "torun"):
+            on_disk(tmp_path, c, OVER)
+        cli.renew_ended(["gdansk", "torun"], tmp_path, ask=True)
+        seen[name], asked[:] = list(asked), []
+    assert seen == {"nt": [(2, 2)], "posix": [(30, 1797), (30, 1794)]} and cli.RENEW_WAIT_S == 5
 
 
 @pytest.mark.parametrize("args, asked, held", [([], ["gdansk", "torun"], FRESH), (["--no-download"], [], OVER)])

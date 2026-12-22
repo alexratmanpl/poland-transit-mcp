@@ -12,9 +12,9 @@ import argparse
 import contextlib
 import gzip
 import os
+import secrets
 import sqlite3
 import sys
-import tempfile
 import threading
 import time
 import urllib.error
@@ -94,23 +94,23 @@ def published_at(response) -> tuple[float, float] | None:
     return t, t
 
 
-def fetch(response, cid: str, directory: Path, old: Path | None = None) -> str | None:
+def fetch(response, cid: str, directory: Path, old: Path | None = None, keep: bool = False) -> str | None:
     """Unpacks a city file into a new temporary file beside its target (created exclusively, so a planted file or link
     there is never written through). It replaces the target only when it is complete, a file of that city and, when it
-    renews `old`, better than that one; it is deleted otherwise. Returns why it was refused, or None when it is in
-    place. The target, new or kept, gets the time of the published file (Last-Modified), so that renew_ended asks only
+    renews `old`, better than that one; it is deleted otherwise. With `keep`, a file that is there by then stays. Returns
+    why it was refused, or None when it is in place. The target, new or kept, gets the time of the published file (Last-Modified), so that renew_ended asks only
     for a later one."""
     directory.mkdir(parents=True, exist_ok=True)  # only once the server has answered: a failed fetch leaves nothing behind
     for left in directory.glob(f".{cid}.*.part"):  # of a server that was killed while it downloaded
         with contextlib.suppress(OSError):
             if time.time() - left.stat().st_mtime > 2 * DOWNLOAD_DEADLINE_S:
                 left.unlink()
-    # not named *.sqlite: a leftover is never loaded as a city
-    fd, part = tempfile.mkstemp(dir=directory, prefix=f".{cid}.", suffix=".part")
+    # not named *.sqlite: a leftover is never loaded as a city. Not mkstemp: that makes it 0600, and to read the umask a
+    # process has to change it for a moment, for all its threads
+    part = directory / f".{cid}.{secrets.token_hex(8)}.part"
+    fd = os.open(part, os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_BINARY", 0), 0o666)
+    target = directory / f"{cid}.sqlite"
     try:
-        mask = os.umask(0)
-        os.umask(mask)
-        os.chmod(part, 0o666 & ~mask)  # as a plainly created file: mkstemp makes it 0600
         size = 0
         with os.fdopen(fd, "wb") as out, gzip.GzipFile(fileobj=response) as gz:
             while chunk := gz.read(1 << 20):
@@ -118,29 +118,31 @@ def fetch(response, cid: str, directory: Path, old: Path | None = None) -> str |
                 if size > MAX_UNPACKED:
                     return f"it unpacks to more than {MAX_UNPACKED >> 30} GiB"
                 out.write(chunk)
-        if why := unusable(cid, Path(part)):
+        if why := unusable(cid, part):
             return why
         try:
-            City(Path(part)).db.close()  # what the server does with it next
+            City(part).db.close()  # what the server does with it next
         except (sqlite3.Error, KeyError, TypeError, ValueError) as e:
             return f"the server cannot open it ({type(e).__name__}: {str(e)[:200]})"
         published = published_at(response)
+        if keep and target.exists():
+            return "there is a file by now, which stays"
         if old:
             if not from_release(old):
                 return "you have replaced it meanwhile"
-            why = no_better(Path(part), old, today_local())
+            why = no_better(part, old, today_local())
         if why is None:
             os.utime(part, published)
-            os.replace(part, directory / f"{cid}.sqlite")
+            os.replace(part, target)
         else:
             os.utime(old, published)
         return why
     finally:
-        Path(part).unlink(missing_ok=True)
+        part.unlink(missing_ok=True)
 
 
-def download(ids: list[str], directory: Path, base: str | None = None) -> list[str]:
-    """Fetches prebuilt <city>.sqlite.gz files (GitHub Releases by default), replacing what is there (fetch).
+def download(ids: list[str], directory: Path, base: str | None = None, keep: bool = False) -> list[str]:
+    """Fetches prebuilt <city>.sqlite.gz files (GitHub Releases by default), replacing what is there unless `keep` (fetch).
     A city the server answers 404 for (not published there), or whose file is refused, is logged and skipped, and the
     others are still fetched; returns the ids skipped that way. Any other failure stops the download and is raised."""
     base = data_url(base)
@@ -159,7 +161,7 @@ def download(ids: list[str], directory: Path, base: str | None = None) -> list[s
             not_found.append(cid)
             continue
         with response as r:
-            why = fetch(r, cid, directory)
+            why = fetch(r, cid, directory, keep=keep)
         if why:
             log(f"did not save {cid}: {why}")
             refused.append(cid)
@@ -178,6 +180,8 @@ def renew_ended(ids: list[str], directory: Path, ask: bool) -> None:
     so itself, release_files.py) and `ask` is true, fetches the published file again if that one is newer and better.
     Whatever fails, the file on disk stays."""
     files = {cid: directory / f"{cid}.sqlite" for cid in ids}
+    # Windows cannot replace a file that the server has opened, so there everything ends with the wait at start
+    end = time.monotonic() + (RENEW_WAIT_S if os.name == "nt" else DOWNLOAD_DEADLINE_S)
     for cid, path in sorted(files.items(), key=lambda f: f[1].stat().st_size):  # most of them within RENEW_WAIT_S
         meta = read_meta(path)
         over = ended(meta["feeds"], today_local()) if meta else []
@@ -188,15 +192,15 @@ def renew_ended(ids: list[str], directory: Path, ask: bool) -> None:
             log(f"{what}. This file is not from the data release, so it is not replaced: build it again")
             continue
         by_hand = f"to fetch it yourself: poland-transit-mcp download {cid} --data-dir {directory}"
-        if not ask:
+        left = end - time.monotonic()
+        if not ask or left <= 0:
             log(f"{what}; {by_hand}")
             continue
         log(f"{what}: asking the data release for a newer file")
         try:
             request = urllib.request.Request(f"{data_url()}/{cid}.sqlite.gz",
                                              headers={"If-Modified-Since": formatdate(path.stat().st_mtime, usegmt=True)})
-            # Windows cannot replace a file that the server has opened, so there only the wait at start counts
-            with net.urlopen(request, timeout=30, deadline=RENEW_WAIT_S if os.name == "nt" else DOWNLOAD_DEADLINE_S) as r:
+            with net.urlopen(request, timeout=min(30, left), deadline=left) as r:
                 why = fetch(r, cid, directory, old=path)
         except urllib.error.HTTPError as e:
             e.close()
@@ -280,7 +284,7 @@ def serve(argv: list[str]) -> None:
     renew_at_start([c for c in wanted if c not in missing], directory, ask=not a.no_download)
     if missing and not a.no_download:
         try:
-            download(missing, directory)
+            download(missing, directory, keep=True)  # a build that ends meanwhile stays
         except Exception as e:  # noqa: BLE001 - report and carry on with what we have (a 404 is reported inside)
             log(f"could not download {', '.join(missing)}: {e}{net.tls_note(e)}")
     cities: dict[str, City] = {}
