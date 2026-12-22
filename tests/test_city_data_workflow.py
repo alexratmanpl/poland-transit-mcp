@@ -1,7 +1,10 @@
 """The city-data workflow. It keeps its city list twice, the build job's matrix and the upload job's "cities=" line:
-the upload attaches only the cities of its own list, so the two must hold the same names. Its upload script, the only
-one with a write token, is run here as written in the workflow, with a stand-in for `gh`. And scripts/check_feeds.py
-decides whether a city file with a bad timetable may be attached."""
+the upload attaches only the cities of its own list, so the two must hold the same names. Its two scripts that use the
+release are run here as written in the workflow, with a stand-in for `gh` (fake_gh.py) that keeps a release: the upload,
+the only one with a write token, and the step that fetches the published file. And scripts/check_feeds.py decides
+whether a city file with a bad timetable may be attached."""
+import gzip
+import hashlib
 import importlib.util
 import json
 import os
@@ -9,7 +12,9 @@ import re
 import shutil
 import sqlite3
 import subprocess
+import sys
 import textwrap
+from concurrent.futures import ThreadPoolExecutor
 from datetime import date
 from pathlib import Path
 
@@ -57,62 +62,171 @@ def test_a_city_missing_from_the_upload_list_is_caught():
 
 # ---- the upload script ------------------------------------------------------------------------------
 
-def upload_script() -> str:
-    """The `run:` text of the step that attaches the files, as the workflow has it."""
-    step = WORKFLOW.read_text(encoding="utf-8").split("- name: Attach to the data-latest release\n", 1)[1]
-    body = step.split("        run: |\n", 1)[1]
+def script_of(step: str) -> str:
+    """The `run:` text of a step, as the workflow has it."""
+    text = WORKFLOW.read_text(encoding="utf-8").split(f"- name: {step}\n", 1)[1]
     lines = []
-    for line in body.splitlines():
+    for line in text.split("        run: |\n", 1)[1].splitlines():
         if line.strip() and not line.startswith(" " * 10):
             break
         lines.append(line)
     return textwrap.dedent("\n".join(lines))
 
 
-def run_upload(tmp_path, artifacts: dict[str, bytes], publish: str = "true", upload_exit: int = 0):
-    """Runs the script on out/<path> files; returns (exit code, output, the arguments of the upload or None, summary)."""
-    if not shutil.which("bash") or not shutil.which("sha256sum"):
-        pytest.skip("needs bash and sha256sum")
-    for name, content in artifacts.items():
-        f = tmp_path / "out" / name
-        f.parent.mkdir(parents=True, exist_ok=True)
-        f.write_bytes(content)
-    gh = tmp_path / "bin" / "gh"
-    gh.parent.mkdir()
-    gh.write_text(f'''#!/bin/sh
-if [ "$2" = upload ]; then printf "%s\\n" "$@" > "{tmp_path}/upload.txt"; exit {upload_exit}; fi
-''')
-    gh.chmod(0o755)
-    summary = tmp_path / "summary.md"
-    env = {**os.environ, "PATH": f"{gh.parent}{os.pathsep}{os.environ['PATH']}", "PUBLISH": publish,
-           "GITHUB_STEP_SUMMARY": str(summary), "GITHUB_SHA": "abc", "GITHUB_SERVER_URL": "https://example.org",
-           "GITHUB_REPOSITORY": "o/r", "GITHUB_RUN_ID": "1"}
-    r = subprocess.run(["bash", "-e", "-c", upload_script()], cwd=tmp_path, env=env, capture_output=True, text=True)
-    uploaded = tmp_path / "upload.txt"
-    return (r.returncode, r.stdout + r.stderr, uploaded.read_text().split() if uploaded.exists() else None,
-            summary.read_text() if summary.exists() else "")
+UPLOAD = script_of("Attach to the data-latest release")
+START = script_of("Start from the published file")
+MARKER = "replacement-in-progress.txt"
 
 
-def artifact(*cities: str) -> dict[str, bytes]:
-    return {f"city-{c}/{c}.sqlite.gz": c.encode() for c in cities}
+class Release:
+    """A data-latest release kept by fake_gh.py, and the workflow's scripts run against it."""
+
+    def __init__(self, folder: Path, files: dict[str, bytes] | None = None):
+        if not all(shutil.which(tool) for tool in ("bash", "sha256sum", "jq", "awk")):
+            pytest.skip("needs bash, sha256sum, jq and awk")
+        self.folder, self.runs = folder, 0
+        (folder / "bin").mkdir(parents=True)
+        for name, text in {"gh": f'exec "{sys.executable}" -I -S "{ROOT / "tests" / "fake_gh.py"}" "$@"', "sleep": "exit 0"}.items():
+            (folder / "bin" / name).write_text(f"#!/bin/sh\n{text}\n")
+            (folder / "bin" / name).chmod(0o755)
+        self.save([{"id": i, "name": n, "state": "uploaded", "digest": "sha256:" + hashlib.sha256(c).hexdigest(),
+                    "content": c.decode("latin-1")} for i, (n, c) in enumerate((files or {}).items(), 1)])
+
+    def save(self, assets: list[dict]) -> None:
+        last = max((x["id"] for x in assets), default=0)  # ids stay unique from one run to the next
+        (self.folder / "state.json").write_text(json.dumps({"n": 0, "next": last, "assets": assets}))
+
+    def state(self) -> dict:
+        return json.loads((self.folder / "state.json").read_text())
+
+    def files(self) -> dict[str, bytes]:
+        assert all(x["state"] == "uploaded" for x in self.state()["assets"])
+        return {x["name"]: x["content"].encode("latin-1") for x in self.state()["assets"]}
+
+    def run(self, script: str, cwd: Path, fail_at: int = 0, mode: str = "", **env: str):
+        self.save(self.state()["assets"])  # counts the calls from 0 again
+        r = subprocess.run(["bash", "-e", "-c", script], cwd=cwd, capture_output=True, text=True, env={
+            **os.environ, "PATH": f"{self.folder / 'bin'}{os.pathsep}{os.environ['PATH']}", "GH_REPO": "o/r",
+            "FAKE_GH": str(self.folder), "FAKE_FAIL_AT": str(fail_at), "FAKE_FAIL_MODE": mode, "GITHUB_SHA": "abc",
+            "GITHUB_SERVER_URL": "https://example.org", "GITHUB_REPOSITORY": "o/r", "GITHUB_RUN_ID": "1", **env})
+        return r.returncode, r.stdout + r.stderr
+
+    def upload(self, artifacts: dict[str, bytes], publish: str = "true", fail_at: int = 0, mode: str = ""):
+        """Runs the upload script on out/<path> files; returns (exit code, output, summary)."""
+        self.runs += 1
+        cwd = self.folder / f"run{self.runs}"
+        cwd.mkdir(exist_ok=True)
+        for name, content in artifacts.items():
+            f = cwd / "out" / name
+            f.parent.mkdir(parents=True, exist_ok=True)
+            f.write_bytes(content)
+        code, out = self.run(UPLOAD, cwd, fail_at, mode, PUBLISH=publish, GITHUB_STEP_SUMMARY=str(cwd / "summary.md"))
+        summary = cwd / "summary.md"
+        return code, out, summary.read_text() if summary.exists() else ""
 
 
-def test_a_run_with_publish_attaches_every_city_with_its_hash(tmp_path):
+def artifact(*cities: str, version: str = "v1") -> dict[str, bytes]:
+    return {f"city-{c}/{c}.sqlite.gz": f"{c} {version}".encode() for c in cities}
+
+
+def published(*cities: str, version: str = "v1") -> dict[str, bytes]:
+    """What the release holds for these cities: each file, and its line of sha256sum."""
+    out = {}
+    for c in cities:
+        out[f"{c}.sqlite.gz"] = data = f"{c} {version}".encode()
+        out[f"{c}.sqlite.gz.sha256"] = f"{hashlib.sha256(data).hexdigest()}  {c}.sqlite.gz\n".encode()
+    return out
+
+
+def test_a_run_with_publish_attaches_every_city_with_its_hash_and_the_next_replaces_them(tmp_path):
     cities = city_lists(WORKFLOW.read_text(encoding="utf-8"))[1]
-    code, out, uploaded, summary = run_upload(tmp_path, artifact(*cities))
+    release = Release(tmp_path)
+    code, out, summary = release.upload(artifact(*cities))
     assert code == 0, out
-    assert uploaded == ["release", "upload", "data-latest", *(f"out/city-{c}/{c}.sqlite.gz" for c in sorted(cities)),
-                        *(f"sums/{c}.sqlite.gz.sha256" for c in sorted(cities)), "--clobber"]
-    assert "### Attached to data-latest" in summary and summary.count(".sqlite") == 0
+    assert release.files() == published(*cities)
+    assert "### Attached to data-latest" in summary and all(f"| {c} | " in summary for c in cities)
+    code, out, _ = release.upload(artifact(*cities[1:], version="v2"))  # the first city's build failed: its file stays
+    assert code == 0, out
+    assert release.files() == {**published(cities[0]), **published(*cities[1:], version="v2")}
 
 
 @pytest.mark.parametrize("publish", ["false", ""])
 def test_a_rehearsal_checks_and_hashes_the_files_and_attaches_nothing(tmp_path, publish):
-    code, out, uploaded, summary = run_upload(tmp_path, artifact("gdansk", "torun"), publish)
+    release = Release(tmp_path, published("gdansk"))
+    code, out, summary = release.upload(artifact("gdansk", "torun", version="v2"), publish)
     assert code == 0, out
-    assert uploaded is None
+    assert release.files() == published("gdansk")
     assert "nothing was attached" in out
     assert "### Rehearsal" in summary and "Attached to" not in summary and "| gdansk | " in summary
+
+
+def test_a_file_that_arrives_damaged_replaces_nothing(tmp_path):
+    release = Release(tmp_path, published("gdansk", "torun"))
+    code, out, summary = release.upload(artifact("gdansk", "torun", version="v2"), fail_at=3, mode="garbled")  # the 3rd call is the upload
+    assert code == 1 and "did not arrive whole" in out and summary == ""
+    files = release.files()
+    assert MARKER not in files and {n: files[n] for n in published("gdansk", "torun")} == published("gdansk", "torun")
+
+
+def interrupted(cities: list[str]) -> dict[str, bytes]:
+    """A release whose replacement stopped right after the first city's old file was deleted."""
+    old, new = published(*cities), published(*cities, version="v2")
+    del old[f"{cities[0]}.sqlite.gz"]
+    return {**old, **{f"{n}.new": c for n, c in new.items()}, MARKER: b"run 1"}
+
+
+@pytest.mark.parametrize("artifacts, code", [
+    ({}, 1),  # no city built
+    ({"torun.sqlite.gz": b"torun v3"}, 1),  # one city built: its artifact comes down without its folder
+    ({**artifact("gdansk", "torun", version="v3"), "city-torun/extra": b"x"}, 1),
+    (artifact("krakow", "lublin", version="v2"), 0),
+])
+def test_a_stopped_replacement_is_finished_whatever_the_next_run_built(tmp_path, artifacts, code):
+    release = Release(tmp_path, interrupted(["gdansk", "torun"]))
+    got, out, _ = release.upload(artifacts)
+    assert got == code and "finishing the replacement" in out, out
+    built = ["krakow", "lublin"] if code == 0 else []
+    assert release.files() == published("gdansk", "torun", *built, version="v2")
+
+
+@pytest.mark.parametrize("files", [{}, published("gdansk", "torun"), interrupted(["gdansk", "torun"]),
+                                   {**published("gdansk"), "gdansk.sqlite.gz.new": b"half"}])
+def test_a_rehearsal_never_changes_the_release(tmp_path, files):
+    release = Release(tmp_path, files)
+    code, out, _ = release.upload(artifact("gdansk", "torun", version="v3"), publish="false")
+    assert code == 0, out
+    assert release.files() == files
+
+
+def test_a_replacement_stopped_at_any_call_loses_nothing_and_the_next_run_finishes_it(tmp_path):
+    """Every call to gh is stopped in turn: before its effect, after it, and half way through an upload. At every stop
+    each city still has one whole file. The next run, which builds another city only, ends with whole pairs, no
+    temporary name, and the interrupted run's cities all old or all new."""
+    old, new = published("gdansk", "torun"), published("gdansk", "torun", version="v2")
+    whole = Release(tmp_path / "whole", old)
+    assert whole.upload(artifact("gdansk", "torun", version="v2"))[0] == 0 and whole.files() == new
+    calls = whole.state()["n"]
+
+    def stop_at(mode: str, k: int) -> str:
+        release = Release(tmp_path / f"{mode}{k}", old)
+        code, out, summary = release.upload(artifact("gdansk", "torun", version="v2"), fail_at=k, mode=mode)
+        if code == 0:  # not an upload (partial), or a rename that its second try finished
+            assert release.files() == new and summary, (mode, k, out)
+            return "went on"
+        assert summary == "", (mode, k)
+        have = {x["name"]: x for x in release.state()["assets"]}
+        for c in ("gdansk", "torun"):
+            x = have.get(f"{c}.sqlite.gz") or have[f"{c}.sqlite.gz.new"]
+            assert x["state"] == "uploaded" and x["content"] in (f"{c} v1", f"{c} v2"), (mode, k, c)
+        code, out, _ = release.upload(artifact("krakow", "lublin"))
+        assert code == 0, (mode, k, out)
+        rest = {n: x for n, x in release.files().items() if n not in published("krakow", "lublin")}
+        assert rest in (old, new), (mode, k, sorted(rest))
+        return "old" if rest == old else "new"
+
+    with ThreadPoolExecutor(8) as pool:
+        ends = list(pool.map(lambda x: stop_at(*x), [(m, k) for m in ("before", "after", "partial") for k in range(1, calls + 1)]))
+    assert calls > 10 and {"old", "new", "went on"} == set(ends), (calls, ends)
 
 
 @pytest.mark.parametrize("publish", ["true", "false"])
@@ -127,30 +241,79 @@ def test_a_rehearsal_checks_and_hashes_the_files_and_attaches_nothing(tmp_path, 
     {**artifact("gdansk"), "other/torun.sqlite.gz": b"x"},
 ])
 def test_anything_unexpected_among_the_artifacts_stops_the_run_before_the_upload(tmp_path, artifacts, publish):
-    code, out, uploaded, summary = run_upload(tmp_path, artifacts, publish)
+    release = Release(tmp_path, published("gdansk"))
+    code, out, summary = release.upload(artifacts, publish)
     assert code == 1 and "::error::" in out
-    assert uploaded is None and summary == ""
+    assert release.files() == published("gdansk") and summary == ""
 
 
 def test_a_link_among_the_artifacts_stops_the_run_before_the_upload(tmp_path):
+    release = Release(tmp_path)
     (tmp_path / "secret").write_text("x")
-    (tmp_path / "out" / "city-torun").mkdir(parents=True)
-    (tmp_path / "out" / "city-torun" / "torun.sqlite.gz").symlink_to(tmp_path / "secret")
-    code, out, uploaded, _ = run_upload(tmp_path, artifact("gdansk"))
-    assert code == 1 and uploaded is None, out
+    (tmp_path / "run1" / "out" / "city-torun").mkdir(parents=True)
+    (tmp_path / "run1" / "out" / "city-torun" / "torun.sqlite.gz").symlink_to(tmp_path / "secret")
+    code, out, _ = release.upload(artifact("gdansk"))
+    assert code == 1 and release.files() == {}, out
 
 
-def test_a_failed_upload_fails_the_run_and_writes_no_summary(tmp_path):
-    code, _, uploaded, summary = run_upload(tmp_path, artifact("gdansk", "torun"), upload_exit=1)
-    assert code == 1 and uploaded and summary == ""
+# ---- the published file that a build starts from -----------------------------------------------------
+
+@pytest.mark.parametrize("files, code, found, says", [
+    ({}, 0, None, "nothing is published yet"),
+    (["torun.sqlite.gz"], 0, None, "::warning::gdansk has no published file"),
+    (["gdansk.sqlite.gz", "gdansk.sqlite.gz.sha256"], 0, "gdansk.sqlite.gz", ""),
+    # the waiting file is the one that this build's file will replace
+    (["gdansk.sqlite.gz", "gdansk.sqlite.gz.new", MARKER], 0, "gdansk.sqlite.gz.new", "::warning::gdansk: an earlier upload stopped"),
+    (["gdansk.sqlite.gz", "gdansk.sqlite.gz.new"], 0, "gdansk.sqlite.gz", ""),
+    (["gdansk.sqlite.gz.new", MARKER], 0, "gdansk.sqlite.gz.new", "::warning::gdansk: an earlier upload stopped"),
+    (["gdansk.sqlite.gz.new"], 0, None, "::warning::gdansk has no published file"),  # never checked: not used
+    (["gdansk.sqlite.gz.sha256", "torun.sqlite.gz"], 1, None, "::error::gdansk.sqlite.gz is gone"),
+])
+def test_a_build_starts_from_the_published_file_or_says_why_not(tmp_path, files, code, found, says):
+    release = Release(tmp_path / "release", {n: gzip.compress(n.encode()) for n in files})
+    output = tmp_path / "output"
+    got, out = release.run(START, tmp_path, CITY="gdansk", GITHUB_OUTPUT=str(output))
+    assert got == code and says in out, out
+    city = tmp_path / "data" / "cities" / "gdansk.sqlite"
+    assert (city.read_text() if city.exists() else None) == found
+    assert (output.read_text() if output.exists() else "") == ("found=yes\n" if found else "")
 
 
-def test_only_a_ticked_publish_or_the_schedule_attaches_files():
+def test_a_half_sent_file_does_not_count_as_published(tmp_path):
+    release = Release(tmp_path / "release", {"gdansk.sqlite.gz": gzip.compress(b"x"), "torun.sqlite.gz": gzip.compress(b"x")})
+    assets = release.state()["assets"]
+    assets[0]["state"] = "starter"
+    release.save(assets)
+    code, out = release.run(START, tmp_path, CITY="gdansk", GITHUB_OUTPUT=str(tmp_path / "output"))
+    assert code == 0 and "::warning::gdansk has no published file" in out and not (tmp_path / "output").exists()
+
+
+@pytest.mark.parametrize("fail_at", [1, 2])
+def test_a_build_stops_when_the_release_or_the_file_cannot_be_read(tmp_path, fail_at):
+    release = Release(tmp_path / "release", {"gdansk.sqlite.gz": gzip.compress(b"x")})
+    code, _ = release.run(START, tmp_path, fail_at, "before", CITY="gdansk", GITHUB_OUTPUT=str(tmp_path / "output"))
+    assert code != 0 and not (tmp_path / "output").exists()
+
+
+def test_only_the_schedule_or_a_ticked_publish_on_main_attaches_files():
     text = WORKFLOW.read_text(encoding="utf-8")
-    assert "PUBLISH: ${{ github.event_name == 'schedule' || inputs.publish }}" in text
+    assert ("PUBLISH: ${{ github.event_name == 'schedule' || (inputs.publish && github.ref == 'refs/heads/main') }}\n") in text
     assert re.search(r"^      publish:\n(?:        .*\n)*?        default: false$", text, re.MULTILINE)
-    commands = [line for line in text.splitlines() if re.match(r"\s*gh release upload\b", line)]
-    assert len(commands) == 1, f"one upload command, inside the PUBLISH condition, expected: {commands}"
+
+
+def test_settings_that_the_scripts_rely_on():
+    build, upload = WORKFLOW.read_text(encoding="utf-8").split("\n  upload:\n", 1)
+    assert "\npermissions:\n  contents: read\n" in build and "contents: write" not in build  # third-party tools run there
+    assert "\n    cache-mode: none\n" in build  # nor may they leave anything for a later run, a release for example
+    assert "\nconcurrency: city-data\n" in build  # never two runs replacing files at once
+    assert "fail-fast: false\n" in build and "if: ${{ !cancelled() }}\n" in upload  # one failed city does not stop the others
+    assert "      contents: write" in upload and "actions/checkout" not in upload
+
+
+def test_a_published_file_says_which_release_it_is_from():
+    """The mark (`channel` in the file's meta) is how a server will tell a downloaded file from its user's own."""
+    builds = re.findall(r"poland-transit-mcp build (.*)", WORKFLOW.read_text(encoding="utf-8").split("\n    steps:\n", 1)[1])
+    assert builds == ["zakopane --download", "${{ matrix.city }} --download --channel data-latest"]
 
 
 def test_the_build_job_checks_the_timetables_before_and_after_the_artifact():
@@ -158,7 +321,7 @@ def test_the_build_job_checks_the_timetables_before_and_after_the_artifact():
     and comes after it, so a file with one bad timetable is attached and the job is red."""
     build = WORKFLOW.read_text(encoding="utf-8").split("\n  upload:\n", 1)[0]
     check = 'run: uv run python scripts/check_feeds.py "data/cities/$CITY.sqlite"'
-    order = ["id: published\n", 'gunzip -f "data/cities/$CITY.sqlite.gz"\n            echo "found=yes" >> "$GITHUB_OUTPUT"\n',
+    order = ["id: published\n", 'echo "found=yes" >> "$GITHUB_OUTPUT"\n',
              "PUBLISHED: ${{ steps.published.outputs.found }}\n", check + " ${PUBLISHED:+--published}\n",
              "uses: actions/upload-artifact@", check + "\n"]
     at = [build.find(text) for text in order]
@@ -181,6 +344,8 @@ MISSING = {"key": "M", "name": "other buses", "status": "missing"}
     ([ENDED], False, False),
     ([OK, MISSING], False, True),  # a first file must be complete; later the good feeds are still refreshed
     ([OK, ENDED], False, True),
+    ([{**OK, "runs": 0}], False, False),
+    ([OK, {**ENDED, "runs": 0}], False, True),  # bad twice over, but one timetable
     ([ENDED, MISSING], False, False),
     ([], False, False),
     (None, False, False),
