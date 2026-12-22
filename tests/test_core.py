@@ -1,4 +1,5 @@
 import pytest
+from fixture import published_file
 
 from poland_transit_mcp.build.gtfs import Source
 from poland_transit_mcp.geo import decode_parts, encode_parts, haversine, point_in_rings, simplify
@@ -103,10 +104,11 @@ def test_a_download_writes_a_new_temporary_file_and_removes_a_broken_one(tmp_pat
     victim = tmp_path / "victim.txt"
     victim.write_text("keep me")
     (tmp_path / "gdansk.sqlite.part").symlink_to(victim)  # where the old code wrote
-    bodies = {"gdansk": gzip.compress(b"city bytes"), "krakow": gzip.compress(bytes(range(256)) * 400)[:500]}
+    good = published_file("gdansk")
+    bodies = {"gdansk": good, "krakow": gzip.compress(bytes(range(256)) * 400)[:500]}
     monkeypatch.setattr(net, "_open", lambda url, timeout: io.BytesIO(bodies[url.rsplit("/", 1)[1].split(".")[0]]))
     cli.download(["gdansk"], tmp_path, "https://example.invalid")
-    assert (tmp_path / "gdansk.sqlite").read_bytes() == b"city bytes" and victim.read_text() == "keep me"
+    assert (tmp_path / "gdansk.sqlite").read_bytes() == gzip.decompress(good) and victim.read_text() == "keep me"
     mask = os.umask(0)
     os.umask(mask)
     assert (tmp_path / "gdansk.sqlite").stat().st_mode & 0o777 == 0o666 & ~mask  # readable as before, not 0600
@@ -117,7 +119,6 @@ def test_a_download_writes_a_new_temporary_file_and_removes_a_broken_one(tmp_pat
 
 def _serve_files(monkeypatch, unpublished):
     """net._open answering a gzipped body per city, and 404 for the cities in `unpublished`; returns the ids asked."""
-    import gzip
     import io
     import urllib.error
 
@@ -130,7 +131,7 @@ def _serve_files(monkeypatch, unpublished):
         asked.append(cid)
         if cid in unpublished:
             raise urllib.error.HTTPError(url, 404, "Not Found", {}, None)
-        return io.BytesIO(gzip.compress(f"{cid} bytes".encode()))
+        return io.BytesIO(published_file(cid))
     monkeypatch.setattr(net, "_open", answer)
     return asked
 
@@ -183,7 +184,7 @@ def test_cities_all_fetches_the_cities_after_an_unpublished_one(tmp_path, monkey
     from poland_transit_mcp import cli
     from poland_transit_mcp.config import CITIES
     asked = _serve_files(monkeypatch, unpublished={"poland"})
-    with pytest.raises(SystemExit):  # the fake bytes are no city files, so the server finds no city and stops
+    with pytest.raises(SystemExit):  # the files have no name or map, so the server finds no city and stops
         cli.main(["--data-dir", str(tmp_path), "--cities", "all"])
     assert asked == sorted(CITIES) and asked.index("poland") < asked.index("poznan")
     assert sorted(p.stem for p in tmp_path.glob("*.sqlite")) == sorted(c for c in CITIES if c != "poland")

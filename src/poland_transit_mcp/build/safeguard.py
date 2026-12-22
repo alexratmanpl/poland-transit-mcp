@@ -45,10 +45,12 @@ def read_feeds(path: Path) -> list[dict] | None:
     return feeds if isinstance(feeds, list) and all(isinstance(f, dict) for f in feeds) else None
 
 
-def _day(yyyymmdd) -> date | None:
-    if not isinstance(yyyymmdd, int) or yyyymmdd <= 0:
+def day(yyyymmdd) -> date | None:
+    """A date of a `feeds` record (20270105), or None when it holds none."""
+    try:
+        return date(yyyymmdd // 10000, yyyymmdd // 100 % 100, yyyymmdd % 100)
+    except (TypeError, ValueError):
         return None
-    return date(yyyymmdd // 10000, yyyymmdd // 100 % 100, yyyymmdd % 100)
 
 
 def worse_feeds(old: list[dict] | None, new: list[dict], today: date | None = None) -> list[str]:
@@ -62,14 +64,14 @@ def worse_feeds(old: list[dict] | None, new: list[dict], today: date | None = No
         before = by_key.get(f.get("key"))
         if not before or before.get("status") != "ok":
             continue
-        ended = _day(before.get("end_date"))
+        ended = day(before.get("end_date"))
         if ended and ended < today:
             continue  # the current file's timetable has ended: nothing left to protect
         name = f"{f.get('name')} ({f.get('key')})"
         if f.get("status") != "ok":
             out.append(f"{name}: was ok in the current file, now {f.get('status')}")
             continue
-        ends = _day(f.get("end_date"))
+        ends = day(f.get("end_date"))
         if ends and ends < today:
             out.append(f"{name}: still valid in the current file, but the new one ended on {ends.isoformat()}")
             continue
@@ -90,7 +92,7 @@ def expiry_warnings(feeds: list[dict], today: date | None = None, days: int = WA
         if f.get("status") != "ok":
             out.append(f"{name}: {f.get('status')}, so this file has no timetable from it")
             continue
-        end_day = _day(f.get("end_date"))
+        end_day = day(f.get("end_date"))
         if end_day is None:
             continue
         left = (end_day - today).days

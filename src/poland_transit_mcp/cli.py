@@ -17,6 +17,8 @@ import tempfile
 import threading
 import time
 import urllib.error
+import urllib.request
+from email.utils import formatdate
 from pathlib import Path
 
 from . import (
@@ -24,8 +26,11 @@ from . import (
     net,
     web,
 )
+from .build.safeguard import day
 from .city import City
 from .config import CITIES
+from .release_files import CHANNEL, MAX_UNPACKED, ended, read_meta, refusal
+from .timeutil import now_local
 from .web import DEFAULT_MAX_CONNECTIONS, KEEP_ALIVE_S
 
 DEFAULT_DATA_URL = "https://github.com/alexratmanpl/poland-transit-mcp/releases/download/data-latest"
@@ -61,16 +66,50 @@ def at_least(lowest: int):
 
 
 DOWNLOAD_DEADLINE_S = 1800  # a whole city file, however slowly the server sends it
+RENEW_DEADLINE_S = 20  # all renewals of one start together: an MCP client gives up on a server that is not ready soon
+
+
+def data_url(base: str | None = None) -> str:
+    return base or os.environ.get("POLAND_TRANSIT_DATA_URL") or DEFAULT_DATA_URL
+
+
+def today_local():
+    return day(now_local().date)
+
+
+def fetch(response, cid: str, directory: Path, old: Path | None = None) -> str | None:
+    """Unpacks a city file into a new temporary file beside its target (created exclusively, so a planted file or link
+    there is never written through). It replaces the target only when it is complete and passes `refusal`, and is
+    deleted otherwise. Returns why it was refused, or None when it is in place."""
+    directory.mkdir(parents=True, exist_ok=True)  # only once the server has answered: a failed fetch leaves nothing behind
+    # not named *.sqlite: a leftover is never loaded as a city
+    fd, part = tempfile.mkstemp(dir=directory, prefix=f".{cid}.", suffix=".part")
+    try:
+        mask = os.umask(0)
+        os.umask(mask)
+        os.chmod(part, 0o666 & ~mask)  # as a plainly created file: mkstemp makes it 0600
+        size = 0
+        with os.fdopen(fd, "wb") as out, gzip.GzipFile(fileobj=response) as gz:
+            while chunk := gz.read(1 << 20):
+                size += len(chunk)
+                if size > MAX_UNPACKED:
+                    return f"it unpacks to more than {MAX_UNPACKED >> 30} GiB"
+                out.write(chunk)
+        why = refusal(cid, Path(part), old, today_local())
+        if why is None:
+            os.replace(part, directory / f"{cid}.sqlite")
+        return why
+    finally:
+        Path(part).unlink(missing_ok=True)
 
 
 def download(ids: list[str], directory: Path, base: str | None = None) -> list[str]:
-    """Fetches prebuilt <city>.sqlite.gz files (GitHub Releases by default) and unpacks them. Each one is unpacked
-    into a new temporary file of its own beside the target (created exclusively, so a planted file or link there is
-    never written through), which replaces the target only when it is complete and is deleted when it is not.
-    A city the server answers 404 for (not published there) is logged and skipped, and the others are still
-    fetched; returns the ids skipped that way. Any other failure stops the download and is raised."""
-    base = base or os.environ.get("POLAND_TRANSIT_DATA_URL") or DEFAULT_DATA_URL
+    """Fetches prebuilt <city>.sqlite.gz files (GitHub Releases by default), replacing what is there (fetch).
+    A city the server answers 404 for (not published there), or whose file is refused, is logged and skipped, and the
+    others are still fetched; returns the ids skipped that way. Any other failure stops the download and is raised."""
+    base = data_url(base)
     not_found: list[str] = []
+    refused: list[str] = []
     for cid in ids:
         url = f"{base}/{cid}.sqlite.gz"
         log(f"downloading {url}")
@@ -84,27 +123,55 @@ def download(ids: list[str], directory: Path, base: str | None = None) -> list[s
             not_found.append(cid)
             continue
         with response as r:
-            directory.mkdir(parents=True, exist_ok=True)  # only once the server has answered: a failed fetch leaves nothing behind
-            # not named *.sqlite: a leftover is never loaded as a city
-            fd, part = tempfile.mkstemp(dir=directory, prefix=f".{cid}.", suffix=".part")
-            try:
-                mask = os.umask(0)
-                os.umask(mask)
-                os.chmod(part, 0o666 & ~mask)  # as a plainly created file: mkstemp makes it 0600
-                with gzip.GzipFile(fileobj=r) as gz, os.fdopen(fd, "wb") as out:
-                    while chunk := gz.read(1 << 20):
-                        out.write(chunk)
-                os.replace(part, directory / f"{cid}.sqlite")
-            except BaseException:
-                Path(part).unlink(missing_ok=True)
-                raise
-        log(f"saved {directory / f'{cid}.sqlite'}")
+            why = fetch(r, cid, directory)
+        if why:
+            log(f"did not save {cid}: {why}")
+            refused.append(cid)
+        else:
+            log(f"saved {directory / f'{cid}.sqlite'}")
     if not_found:
         source = "the data-latest release" if base == DEFAULT_DATA_URL else "the download address in use"
-        saved = [c for c in ids if c not in not_found]
+        saved = [c for c in ids if c not in not_found + refused]
         log(f"saved: {', '.join(saved) or 'none'}; not found at {source}: {', '.join(not_found)} "
             f"(build one with: poland-transit-mcp build CITY --download)")
-    return not_found
+    return not_found + refused
+
+
+def renew_ended(ids: list[str], directory: Path, ask: bool) -> None:
+    """At start, before the files are opened: names each city whose file has a timetable that has ended and, when the
+    file came from the data release (it says so itself, release_files.py) and `ask` is true, fetches the published file
+    again if that one is newer and better. Whatever fails, the server starts with the file it has."""
+    end = time.monotonic() + RENEW_DEADLINE_S
+    for cid in ids:
+        path = directory / f"{cid}.sqlite"
+        meta = read_meta(path)
+        over = ended(meta["feeds"], today_local()) if meta else []
+        if not over:
+            continue
+        what = f"{cid}: the timetable of {', '.join(str(f.get('name') or f['key']) for f in over)} has ended"
+        if meta.get("channel") != CHANNEL:
+            log(f"{what}. You built this file, so it is not replaced: build it again")
+            continue
+        by_hand = f"to fetch it yourself: poland-transit-mcp download {cid} --data-dir {directory}"
+        left = end - time.monotonic()
+        if not ask or left <= 0:
+            log(f"{what}; {by_hand}")
+            continue
+        try:
+            request = urllib.request.Request(f"{data_url()}/{cid}.sqlite.gz",
+                                             headers={"If-Modified-Since": formatdate(path.stat().st_mtime, usegmt=True)})
+            with net.urlopen(request, timeout=min(10, left), deadline=left) as r:
+                why = fetch(r, cid, directory, old=path)
+            if why:
+                os.utime(path)  # this published file is not asked for again, only a later one
+        except urllib.error.HTTPError as e:
+            e.close()
+            why = "there is no newer one yet" if e.code == 304 else f"HTTP {e.code}"
+        except Exception as e:  # noqa: BLE001 - no network, or Windows with the file open in another server
+            log(f"{what}, and the new file could not be fetched ({e}{net.tls_note(e)}); {by_hand}")
+            ask = ask and not isinstance(e, OSError)  # one wait for a network that is not there, not one for each city
+            continue
+        log(f"{what}: {f'kept, as {why}' if why else 'replaced by the newly published file'}")
 
 
 def serve(argv: list[str]) -> None:
@@ -114,7 +181,7 @@ def serve(argv: list[str]) -> None:
         epilog="subcommands:\n"
                "  build CITY [--download]     build ./data/cities/CITY.sqlite from OSM and GTFS (see build --help);\n"
                "                              outside a clone, then start with --data-dir ./data/cities\n"
-               "  download CITY[,CITY...]     fetch prebuilt city files (not published yet: use build)\n"
+               "  download CITY[,CITY...]     fetch prebuilt city files, again if they are there\n"
                "  credits [--cities ...]      print the full credits of the city files as JSON")
     ap.add_argument("--cities", default=os.environ.get("POLAND_TRANSIT_CITIES"), help="comma-separated city ids (default: all files present)")
     ap.add_argument("--data-dir", help="where <city>.sqlite files live")
@@ -129,7 +196,7 @@ def serve(argv: list[str]) -> None:
                          "past it every request is answered 503; put a shared server behind a gateway instead "
                          f"(SECURITY.md). A connection idle for {KEEP_ALIVE_S} s after a reply is closed")
     ap.add_argument("--live", default=os.environ.get("POLAND_TRANSIT_LIVE", ""), help="opt in to live departures, e.g. gdansk")
-    ap.add_argument("--no-download", action="store_true", help="never fetch missing city files")
+    ap.add_argument("--no-download", action="store_true", help="never fetch city files, neither missing ones nor newer ones for those whose timetable has ended")
     ap.add_argument("--memory-budget", type=float, metavar="MB",
                     default=float(os.environ.get("POLAND_TRANSIT_MEMORY_MB") or 480),
                     help="memory target for the whole server process (default 480); 230 MB of it (150 with "
@@ -165,6 +232,7 @@ def serve(argv: list[str]) -> None:
     else:
         wanted = sorted(p.stem for p in directory.glob("*.sqlite")) if directory.is_dir() else []
     missing = [c for c in wanted if not (directory / f"{c}.sqlite").exists()]
+    renew_ended([c for c in wanted if c not in missing], directory, ask=not a.no_download)
     if missing and not a.no_download:
         try:
             download(missing, directory)
@@ -180,8 +248,8 @@ def serve(argv: list[str]) -> None:
             log(f"skipping {cid}: {directory / f'{cid}.sqlite'} is not a readable city file "
                 f"({type(e).__name__}: {e})")
     if not cities:
-        log(f"no city data found in {directory}. Build it: poland-transit-mcp build gdansk --download, then start "
-            f"with --data-dir ./data/cities if you are not in a clone (prebuilt downloads are not published yet)")
+        log(f"no city data found in {directory}. Name the cities to fetch, for example --cities gdansk, or build one: "
+            f"poland-transit-mcp build gdansk --download, then start with --data-dir ./data/cities if you are not in a clone")
         sys.exit(1)
     from .live import enable_live
     from .server import CallLimit, create_server
