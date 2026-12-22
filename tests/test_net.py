@@ -117,3 +117,39 @@ def test_a_download_stops_at_its_deadline(monkeypatch):
         r.read()
     with net.urlopen("https://example.invalid/a", timeout=5, deadline=None) as r:  # no deadline: the whole body
         assert len(r.read()) == net.READ_PIECE * 10
+
+
+def test_a_server_that_sends_a_few_bytes_a_second_cannot_hold_a_download_past_its_deadline(monkeypatch):
+    """Reading a whole 64 kB piece at once waited for all of it, however long that took: 33 s with a limit of 20."""
+    import http.server
+    import threading
+    import time
+
+    class Trickle(http.server.BaseHTTPRequestHandler):
+        def do_GET(self):
+            self.send_response(200)
+            self.send_header("Content-Length", "100000")
+            self.end_headers()
+            try:
+                for _ in range(150):  # 3 s at most
+                    self.wfile.write(b"x")
+                    self.wfile.flush()
+                    time.sleep(0.02)
+            except OSError:
+                pass  # the client has gone
+
+        def log_message(self, *a):
+            pass
+    server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Trickle)
+    server.daemon_threads = True
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    monkeypatch.setattr(net, "_open", lambda url, timeout: urllib.request.urlopen(url, timeout=timeout))
+    try:
+        started = time.monotonic()
+        with net.urlopen(f"http://127.0.0.1:{server.server_port}/a", timeout=5, deadline=0.3) as r, \
+                pytest.raises(TimeoutError, match="took longer"):
+            r.read(50_000)
+        assert time.monotonic() - started < 1.5
+    finally:
+        server.shutdown()
+        server.server_close()

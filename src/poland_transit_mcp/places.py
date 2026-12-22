@@ -18,7 +18,8 @@ _BOOST = {"station": 8, "attraction": 6, "museum": 6, "landmark": 5, "park": 4, 
 # centre, at most CENTRE_MAX (a whole match class, exact vs. starts-with, is 50 points; "Rynek" in Kraków is a square
 # in many towns of its area, and the bare name should not land 20 km out).
 CENTRE_PER_KM, CENTRE_MAX = 1.5, 30
-FAR_M = 5_000  # a name resolved farther than this from the centre is said so in the answer's note
+FAR_M = 10_000  # a name resolved farther than this from the centre is said so in the answer's note
+NEARER_M = 5_000  # from this distance on, a nearer place that matched too is named
 CLOSE = 5  # another place this close in score (and over 1 km away) is named in the note
 NEARER_GAP = 50  # with a far match, the best nearer place within this many points is named
 # "Rynek Główny" is the main Rynek: a name that is the query and then "Główny" counts as the query itself. Only the
@@ -145,8 +146,8 @@ def _km(m: float) -> str:
 
 
 def match_note(city: City, query: str, scored: list[tuple]) -> str | None:
-    """One line when a name's match may not be the place meant: it is over FAR_M from the centre (and a nearer
-    place matched too), a place over 1 km from it scored within CLOSE, or a word of the query is only a part of a word
+    """One line when a name's match may not be the place meant: it is over FAR_M from the centre, or over
+    NEARER_M and a nearer place matched too, a place over 1 km from it scored within CLOSE, or a word of the query is only a part of a word
     of it ("Molo" in "Samolot"). None when the match is clear."""
     best = scored[0]
     lat, lon, dc = best[3], best[4], best[8]
@@ -155,7 +156,7 @@ def match_note(city: City, query: str, scored: list[tuple]) -> str | None:
     others = [r for r in scored[1:] if fast_dist(lat, lon, r[3], r[4]) > 1000]
     label = centre(city)[1]
     far = dc > FAR_M
-    alt = next((r for r in others if r[8] < dc / 2 and r[0] >= best[0] - NEARER_GAP), None) if far else None
+    alt = next((r for r in others if r[8] < dc / 2 and r[0] >= best[0] - NEARER_GAP), None) if dc > NEARER_M else None
     word = "nearer"
     if alt is None:
         alt, word = next((r for r in others if r[0] >= best[0] - CLOSE), None), "also"

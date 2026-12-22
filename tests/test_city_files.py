@@ -143,3 +143,21 @@ def test_a_malformed_record_of_timetables_stops_that_city_only(city_dir, tmp_pat
         cli.main(["--data-dir", str(tmp_path), "--no-download"])
     err = capsys.readouterr().err
     assert "skipping testowo" in err and "no city data found" in err
+
+
+@pytest.mark.parametrize("channel, says", [("data-latest", "restart the server, or run: poland-transit-mcp download testowo"),
+                                           (None, "build this city's file again")])
+def test_an_answer_says_what_to_do_when_the_timetable_has_ended(city_dir, tmp_path, monkeypatch, channel, says):
+    from poland_transit_mcp import city as city_module
+    from poland_transit_mcp.timeutil import LocalTime, add_days
+    shutil.copy(city_dir / "testowo.sqlite", tmp_path / "testowo.sqlite")
+    if channel:
+        with sqlite3.connect(tmp_path / "testowo.sqlite") as db:
+            db.execute("INSERT INTO meta VALUES ('channel', ?)", (channel,))
+        db.close()
+    c = City.open(tmp_path, "testowo")
+    first, last = c.validity
+    monkeypatch.setattr(city_module, "now_local", lambda: LocalTime(add_days(last, 1), 0))
+    assert says in c.transit_note(add_days(last, 1)) and c.transit_note(last) is None
+    monkeypatch.setattr(city_module, "now_local", lambda: LocalTime(last, 0))
+    assert "It has ended" not in c.transit_note(add_days(last, 1))  # a date too far ahead, not an old file

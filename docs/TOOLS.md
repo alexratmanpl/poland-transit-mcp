@@ -26,10 +26,11 @@ For people and for agents. The [Reference](#reference) at the end is generated f
   across. `from`, `to` and `point` also take a place name (Polish names match best; diacritics are optional).
   Among comparable matches the one nearer the city's centre wins (its main station: "<city> Główny" or
   "Centralna", or the station named after the city; else the middle of the file's box), and the city's name before
-  a stop's name is no part of it ("Rondo" in Katowice is the stop "Katowice Rondo"). When the match is over 5 km
-  from the centre, another place over 1 km away scored about the same, or the name matched only inside a word, the
-  answer's `note` says which place was taken, how far from the centre, and the other place (`"Ratusz" matched "Ratusz"
-  (landmark), 25 km from the centre (Katowice); nearer: "Dawny ratusz" (landmark, 5.6 km)`). `find_places` without `near` ranks the same way.
+  a stop's name is no part of it ("Rondo" in Katowice is the stop "Katowice Rondo"). The answer's
+  `note` says which place was taken, how far from the centre, and the other place (`"Ratusz" matched "Ratusz"
+  (landmark), 25 km from the centre (Katowice); nearer: "Dawny ratusz" (landmark, 5.6 km)`) when the match is over
+  10 km from the centre, over 5 km and a nearer place matched too, about as good as another place over 1 km away, or
+  only inside a word. `find_places` without `near` ranks the same way.
 - **Times** are local (Europe/Warsaw): `HH:MM` or `YYYY-MM-DD HH:MM`; dates `YYYY-MM-DD`, real calendar days of
   2000-2100. A time on another day than the one asked carries its date.
 - **Answers** come as `structuredContent` matching the tool's `outputSchema`, and as the same JSON in the first text

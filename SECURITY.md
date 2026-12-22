@@ -15,7 +15,9 @@ trust boundary is **data files and upstream feeds**:
   and does not have from that release over https (unless `--no-download` is given), as `download` does. At start it
   also fetches again a file that came from the release and whose timetable has ended. So someone who can replace a
   file of the release reaches new installs, and existing ones once their timetables end. Those files are not checked
-  against a checksum or signature, and anyone with write access to this repository can replace them. To take no file from the release, pass `--no-download` and use
+  against a checksum or signature, and anyone with write access to this repository can replace them. A workflow
+  builds and attaches them on Mondays and Thursdays with automatic checks only: what the maps and timetables say
+  reaches users with no person looking at it first. To take no file from the release, pass `--no-download` and use
   files you built yourself (`poland-transit-mcp build <city> --download`, then `--data-dir` set to where they
   are). Walking graphs are validated before use: their structure, and their coordinates (within the city file's box
   ± 0.5°, on the globe, a snapping grid of at most 4 million cells). So are timetables' stop numbers (from 0 to

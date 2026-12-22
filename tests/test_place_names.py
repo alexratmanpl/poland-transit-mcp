@@ -50,8 +50,10 @@ def named(city_dir, tmp_path_factory) -> City:
     # "Targowa Główna": a street "Główna" after the name is not the main one
     place("stop", "Targowa Główna", at(3, 4), {"stop_id": "T:TG"})
     place("landmark", "Targowa", [c_lat - 15 * KM_SOUTH, c_lon], {"wikipedia": "pl:Targowa"})
-    # "Wodociąg": 6 km out, no other. "Molo" is only inside "Samolot"
+    # "Wodociąg": 6 km out, and a street that begins with it in the centre. "Latarnia": as far, no other. "Molo" is only inside "Samolot"
     place("landmark", "Wodociąg", [c_lat - 6 * KM_SOUTH, c_lon])
+    place("street", "Wodociągowa", at(3, 1))
+    place("landmark", "Latarnia", [c_lat - 6 * KM_SOUTH, c_lon])
     place("attraction", "Samolot MiG", at(3, 2))
     # "Brama": two of the same kind, as far from the centre, 2 km apart
     place("landmark", "Brama", at(12, 0))
@@ -92,8 +94,10 @@ def test_a_far_match_says_how_far_from_the_centre(named):
     assert hit["match_note"] == '"Kopiec" matched "Kopiec" (landmark), 20 km from the centre (Testowo Główne)'
 
 
-def test_a_match_over_5_km_out_is_said_to_be_far(named):
-    assert "6.0 km from the centre" in resolve_point(named, "Wodociąg")[2]["match_note"]
+def test_a_match_over_5_km_out_is_questioned_when_a_nearer_place_matched_too(named):
+    assert resolve_point(named, "Wodociąg")[2]["match_note"].endswith('6.0 km from the centre (Testowo Główne); '
+                                                                      'nearer: "Wodociągowa" (street, 0.1 km)')
+    assert "match_note" not in resolve_point(named, "Latarnia")[2]  # as far, and the only one
 
 
 def test_a_match_inside_a_word_is_said_to_be_one(named):
@@ -103,7 +107,7 @@ def test_a_match_inside_a_word_is_said_to_be_one(named):
 
 
 def test_a_long_name_from_the_data_is_cut_in_the_note(named):
-    note = places.match_note(named, "x", [(1, "landmark", "x" + "y" * 5000, 0.0, 0.0, None, None, None, 9000.0)])
+    note = places.match_note(named, "x", [(1, "landmark", "x" + "y" * 5000, 0.0, 0.0, None, None, None, 11000.0)])
     assert len(note) < 250
 
 

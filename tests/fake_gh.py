@@ -61,6 +61,10 @@ elif args[:3] == ["release", "download", "data-latest"]:
         done(1)
     with open(args[args.index("-O") + 1], "wb") as f:
         f.write(asset["content"].encode("latin-1"))
+elif args[:2] == ["issue", "list"]:
+    subprocess.run(["jq", "-r", args[args.index("--jq") + 1]], input=json.dumps(st.get("issues", [])), text=True, check=True)
+elif args[:2] in (["issue", "create"], ["issue", "comment"]):
+    st["said"] = args[1:]
 elif args == ["api", "repos/o/r/releases/tags/data-latest"]:
     print(shown())
 elif args[:2] == ["api", "-X"] and args[3].startswith("repos/o/r/releases/assets/"):

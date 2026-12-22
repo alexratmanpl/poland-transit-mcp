@@ -13,10 +13,11 @@ import numpy as np
 from .errors import Refused
 from . import telemetry
 from .config import CITIES, CityConfig
+from .release_files import CHANNEL
 from .shared_db import SharedConnection
 from .text import quoted
 from .timetable import Stop, Timetable
-from .timeutil import fmt_date, same_clock
+from .timeutil import fmt_date, now_local, same_clock
 from .walk import GraphArrays, WalkGraph
 
 
@@ -38,6 +39,7 @@ class City:
             self.db.close()
             raise
         self.built_at: str = meta.get("built_at", "")
+        self.from_release: bool = meta.get("channel") == CHANNEL  # published on the data release, not built by the user
         # written by the build from the data set's definition; files built before that fall back to config.py
         self.timezone: str = meta.get("timezone", "Europe/Warsaw")
         self.notes: tuple[str, ...] = (tuple(json.loads(meta["notes"])) if "notes" in meta
@@ -172,8 +174,12 @@ class City:
             return f"No timetable data for {self.id} ({why}). Only map and walking data are available."
         v = self.validity
         if date and v and not (v[0] <= date <= v[1]):
-            return (f"Requested date {fmt_date(date)} is outside the loaded timetable "
+            note = (f"Requested date {fmt_date(date)} is outside the loaded timetable "
                     f"({fmt_date(v[0])}..{fmt_date(v[1])}); no departures are shown for it.")
+            if v[1] < now_local().date:  # a client's user does not see the start-up line that says this
+                note += (f" It has ended: restart the server, or run: poland-transit-mcp download {self.id}"
+                         if self.from_release else " It has ended: build this city's file again.")
+            return note
         return None
 
     def partial_note(self, date: int) -> str | None:

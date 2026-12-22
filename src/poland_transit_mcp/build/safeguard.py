@@ -49,7 +49,7 @@ def day(yyyymmdd) -> date | None:
     """A date of a `feeds` record (20270105), or None when it holds none."""
     try:
         return date(yyyymmdd // 10000, yyyymmdd // 100 % 100, yyyymmdd % 100)
-    except (TypeError, ValueError):
+    except (TypeError, ValueError, OverflowError):  # not a number, or no such day
         return None
 
 

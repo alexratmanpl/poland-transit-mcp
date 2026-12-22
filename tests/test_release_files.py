@@ -5,7 +5,7 @@ import io
 import os
 import urllib.error
 from datetime import date, timedelta
-from email.utils import parsedate_to_datetime
+from email.utils import formatdate, parsedate_to_datetime
 
 import pytest
 from fixture import published_file
@@ -21,6 +21,7 @@ def feed(key="G", end=20270120, status="ok", runs=100):
 
 OVER, FRESH = feed(end=20270105), feed(end=20270120)
 OLD_TIME = 1_797_000_000  # when the file on disk was downloaded
+PUBLISHED = OLD_TIME + 300_000  # when the release's file was published
 
 
 @pytest.fixture(autouse=True)
@@ -40,7 +41,7 @@ def on_disk(folder, city, *feeds, **kw):
 def release(monkeypatch):
     """The published files, by city: bytes, or an exception to raise. `asked` keeps the requests."""
     class Release(dict):
-        pass
+        """a dict that can also keep `asked`"""
     files = Release()
     files.asked = []
 
@@ -54,7 +55,9 @@ def release(monkeypatch):
             raise urllib.error.HTTPError(url, body, "no", {}, None)
         if isinstance(body, Exception):
             raise body
-        return io.BytesIO(body)
+        response = io.BytesIO(body)
+        response.headers = {"Last-Modified": formatdate(PUBLISHED, usegmt=True)}
+        return response
     monkeypatch.setattr(net, "_open", answer)
     return files
 
@@ -70,6 +73,7 @@ def test_a_file_from_the_release_is_replaced_once_its_timetable_has_ended(tmp_pa
     assert path.read_bytes() == gzip.decompress(release["gdansk"]) and names(tmp_path) == ["gdansk.sqlite"]
     (city, since), = release.asked
     assert city == "gdansk" and parsedate_to_datetime(since).timestamp() == OLD_TIME
+    assert path.stat().st_mtime == PUBLISHED  # not this machine's clock, which may be wrong
     assert "gdansk: the timetable of G buses has ended: replaced by the newly published file" in capsys.readouterr().err
     cli.renew_ended(["gdansk"], tmp_path, ask=True)
     assert len(release.asked) == 1  # it is current now: no request
@@ -114,7 +118,7 @@ def test_a_published_file_that_is_not_better_is_refused_and_asked_for_once(tmp_p
     cli.renew_ended(["gdansk"], tmp_path, ask=True)
     assert path.read_bytes() == before and names(tmp_path) == ["gdansk.sqlite"]
     assert "kept, as" in (err := capsys.readouterr().err) and says in err
-    assert path.stat().st_mtime > OLD_TIME  # the next start asks only for a file published after this one
+    assert path.stat().st_mtime == PUBLISHED  # the next start asks only for a file published after this one
 
 
 def test_a_city_with_several_timetables_is_renewed_only_when_none_is_lost(tmp_path, release, capsys):
@@ -143,6 +147,29 @@ def test_the_server_starts_with_what_it_has_when_a_renewal_fails(tmp_path, relea
     err = capsys.readouterr().err
     assert says in err and len(release.asked) == asked and err.count("has ended") == 2
     assert all(p.stat().st_mtime == OLD_TIME for p in paths)  # the next start asks again
+
+
+def test_a_file_open_in_another_server_on_windows_does_not_stop_the_other_renewals(tmp_path, release, monkeypatch, capsys):
+    paths = [on_disk(tmp_path, c, OVER) for c in ("gdansk", "torun")]
+    release.update({c: published_file(c, FRESH) for c in ("gdansk", "torun")})
+    replace = os.replace
+
+    def held(src, dest):
+        if dest == paths[0]:
+            raise PermissionError(13, "The process cannot access the file")
+        replace(src, dest)
+    monkeypatch.setattr(os, "replace", held)
+    cli.renew_ended(["gdansk", "torun"], tmp_path, ask=True)
+    assert [release_files.read_meta(p)["feeds"] for p in paths] == [[OVER], [FRESH]]
+    assert names(tmp_path) == ["gdansk.sqlite", "torun.sqlite"] and "cannot access the file" in capsys.readouterr().err
+
+
+def test_the_smallest_file_is_renewed_first(tmp_path, release):
+    on_disk(tmp_path, "gdansk", OVER, meta={"notes": "x" * 100_000})
+    on_disk(tmp_path, "torun", OVER)
+    release.update({c: published_file(c, FRESH) for c in ("gdansk", "torun")})
+    cli.renew_ended(["gdansk", "torun"], tmp_path, ask=True)
+    assert [c for c, _ in release.asked] == ["torun", "gdansk"]
 
 
 def test_renewals_have_one_time_limit_together(tmp_path, release, monkeypatch, capsys):
@@ -188,5 +215,6 @@ def test_the_channel_is_the_one_the_workflow_writes_and_the_address_names():
 
 
 def test_a_bad_date_in_a_file_is_no_date():
-    assert release_files.ended([feed(end=20261399), feed(end="soon"), feed(end=None)], TODAY) == []
+    ends = [20261399, "soon", None, 10 ** 30, -10 ** 30, 1.5, [], True]
+    assert release_files.ended([feed(end=e) for e in ends], TODAY) == []
     assert release_files.ended([feed(end=int((TODAY - timedelta(1)).strftime("%Y%m%d")))], TODAY)

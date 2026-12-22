@@ -18,7 +18,7 @@ import threading
 import time
 import urllib.error
 import urllib.request
-from email.utils import formatdate
+from email.utils import formatdate, parsedate_to_datetime
 from pathlib import Path
 
 from . import (
@@ -77,10 +77,20 @@ def today_local():
     return day(now_local().date)
 
 
+def published_at(response) -> tuple[float, float] | None:
+    """The answer's Last-Modified as os.utime takes it, or None (which os.utime reads as now)."""
+    try:
+        t = parsedate_to_datetime(response.headers["Last-Modified"]).timestamp()
+    except (AttributeError, KeyError, TypeError, ValueError):
+        return None
+    return t, t
+
+
 def fetch(response, cid: str, directory: Path, old: Path | None = None) -> str | None:
     """Unpacks a city file into a new temporary file beside its target (created exclusively, so a planted file or link
     there is never written through). It replaces the target only when it is complete and passes `refusal`, and is
-    deleted otherwise. Returns why it was refused, or None when it is in place."""
+    deleted otherwise. Returns why it was refused, or None when it is in place. The target, new or kept, gets the time
+    of the published file (Last-Modified), so that renew_ended asks only for a later one."""
     directory.mkdir(parents=True, exist_ok=True)  # only once the server has answered: a failed fetch leaves nothing behind
     # not named *.sqlite: a leftover is never loaded as a city
     fd, part = tempfile.mkstemp(dir=directory, prefix=f".{cid}.", suffix=".part")
@@ -96,8 +106,12 @@ def fetch(response, cid: str, directory: Path, old: Path | None = None) -> str |
                     return f"it unpacks to more than {MAX_UNPACKED >> 30} GiB"
                 out.write(chunk)
         why = refusal(cid, Path(part), old, today_local())
+        published = published_at(response)
         if why is None:
+            os.utime(part, published)
             os.replace(part, directory / f"{cid}.sqlite")
+        elif old:
+            os.utime(old, published)
         return why
     finally:
         Path(part).unlink(missing_ok=True)
@@ -142,8 +156,8 @@ def renew_ended(ids: list[str], directory: Path, ask: bool) -> None:
     file came from the data release (it says so itself, release_files.py) and `ask` is true, fetches the published file
     again if that one is newer and better. Whatever fails, the server starts with the file it has."""
     end = time.monotonic() + RENEW_DEADLINE_S
-    for cid in ids:
-        path = directory / f"{cid}.sqlite"
+    files = {cid: directory / f"{cid}.sqlite" for cid in ids}
+    for cid, path in sorted(files.items(), key=lambda f: f[1].stat().st_size):  # a large file must not starve the others
         meta = read_meta(path)
         over = ended(meta["feeds"], today_local()) if meta else []
         if not over:
@@ -160,16 +174,15 @@ def renew_ended(ids: list[str], directory: Path, ask: bool) -> None:
         try:
             request = urllib.request.Request(f"{data_url()}/{cid}.sqlite.gz",
                                              headers={"If-Modified-Since": formatdate(path.stat().st_mtime, usegmt=True)})
-            with net.urlopen(request, timeout=min(10, left), deadline=left) as r:
+            with net.urlopen(request, timeout=min(5, left), deadline=left) as r:
                 why = fetch(r, cid, directory, old=path)
-            if why:
-                os.utime(path)  # this published file is not asked for again, only a later one
         except urllib.error.HTTPError as e:
             e.close()
             why = "there is no newer one yet" if e.code == 304 else f"HTTP {e.code}"
         except Exception as e:  # noqa: BLE001 - no network, or Windows with the file open in another server
             log(f"{what}, and the new file could not be fetched ({e}{net.tls_note(e)}); {by_hand}")
-            ask = ask and not isinstance(e, OSError)  # one wait for a network that is not there, not one for each city
+            # one wait for a network that is not there, not one for each city
+            ask = ask and not isinstance(e, (urllib.error.URLError, TimeoutError, ConnectionError))
             continue
         log(f"{what}: {f'kept, as {why}' if why else 'replaced by the newly published file'}")
 
