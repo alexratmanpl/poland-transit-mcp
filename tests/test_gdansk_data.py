@@ -12,6 +12,13 @@ DATA = Path(__file__).resolve().parents[1] / "data" / "cities"
 pytestmark = pytest.mark.skipif(not (DATA / "gdansk.sqlite").exists(), reason="no data/cities/gdansk.sqlite")
 
 
+def test_a_pedestrian_main_street_is_found_in_the_centre():
+    """It was left out of the places, so "Długa" meant a street 6 km away (a file built before that fix fails here)."""
+    db = City.open(DATA, "gdansk").db
+    rows = db.execute("SELECT lat, lon FROM places WHERE kind = 'street' AND name = 'Długa'").fetchall()
+    assert any(fast_dist(lat, lon, 54.349, 18.651) < 300 for lat, lon in rows)
+
+
 def longest_wet_stretch(city, coords, flags) -> float:
     """Longest stretch (m) of the non-bridge, non-tunnel part of a route lying inside mapped water."""
     lats, lons = [c[0] for c in coords], [c[1] for c in coords]
