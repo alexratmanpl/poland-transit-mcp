@@ -98,8 +98,8 @@ def fetch(response, cid: str, directory: Path, old: Path | None = None, keep: bo
     """Unpacks a city file into a new temporary file beside its target (created exclusively, so a planted file or link
     there is never written through). It replaces the target only when it is complete, a file of that city and, when it
     renews `old`, better than that one; it is deleted otherwise. With `keep`, a file that is there by then stays. Returns
-    why it was refused, or None when it is in place. The target, new or kept, gets the time of the published file (Last-Modified), so that renew_ended asks only
-    for a later one."""
+    why it was refused, or None when it is in place. A new target gets the time of the published file (Last-Modified),
+    and so does `old` when that file is no better: renew_ended then asks only for a later one."""
     directory.mkdir(parents=True, exist_ok=True)  # only once the server has answered: a failed fetch leaves nothing behind
     for left in directory.glob(f".{cid}.*.part"):  # of a server that was killed while it downloaded
         with contextlib.suppress(OSError):
