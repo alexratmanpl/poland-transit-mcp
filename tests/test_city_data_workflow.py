@@ -168,6 +168,36 @@ def test_a_file_that_arrives_damaged_replaces_nothing(tmp_path):
     assert MARKER not in files and {n: files[n] for n in published("gdansk", "torun")} == published("gdansk", "torun")
 
 
+def interrupted(cities: list[str]) -> dict[str, bytes]:
+    """A release whose replacement stopped right after the first city's old file was deleted."""
+    old, new = published(*cities), published(*cities, version="v2")
+    del old[f"{cities[0]}.sqlite.gz"]
+    return {**old, **{f"{n}.new": c for n, c in new.items()}, MARKER: b"run 1"}
+
+
+@pytest.mark.parametrize("artifacts, code", [
+    ({}, 1),  # no city built
+    ({"torun.sqlite.gz": b"torun v3"}, 1),  # one city built: its artifact comes down without its folder
+    ({**artifact("gdansk", "torun", version="v3"), "city-torun/extra": b"x"}, 1),
+    (artifact("krakow", "lublin", version="v2"), 0),
+])
+def test_a_stopped_replacement_is_finished_whatever_the_next_run_built(tmp_path, artifacts, code):
+    release = Release(tmp_path, interrupted(["gdansk", "torun"]))
+    got, out, _ = release.upload(artifacts)
+    assert got == code and "finishing the replacement" in out, out
+    built = ["krakow", "lublin"] if code == 0 else []
+    assert release.files() == published("gdansk", "torun", *built, version="v2")
+
+
+@pytest.mark.parametrize("files", [{}, published("gdansk", "torun"), interrupted(["gdansk", "torun"]),
+                                   {**published("gdansk"), "gdansk.sqlite.gz.new": b"half"}])
+def test_a_rehearsal_never_changes_the_release(tmp_path, files):
+    release = Release(tmp_path, files)
+    code, out, _ = release.upload(artifact("gdansk", "torun", version="v3"), publish="false")
+    assert code == 0, out
+    assert release.files() == files
+
+
 def test_a_replacement_stopped_at_any_call_loses_nothing_and_the_next_run_finishes_it(tmp_path):
     """Every call to gh is stopped in turn: before its effect, after it, and half way through an upload. At every stop
     each city still has one whole file. The next run, which builds another city only, ends with whole pairs, no
@@ -265,13 +295,18 @@ def test_a_build_stops_when_the_release_or_the_file_cannot_be_read(tmp_path, fai
     assert code != 0 and not (tmp_path / "output").exists()
 
 
-def test_only_a_ticked_publish_or_the_schedule_attaches_files():
+def test_only_the_schedule_or_a_ticked_publish_on_main_attaches_files():
     text = WORKFLOW.read_text(encoding="utf-8")
-    assert "PUBLISH: ${{ github.event_name == 'schedule' || inputs.publish }}" in text
+    assert ("PUBLISH: ${{ github.event_name == 'schedule' || (inputs.publish && github.ref == 'refs/heads/main') }}\n") in text
     assert re.search(r"^      publish:\n(?:        .*\n)*?        default: false$", text, re.MULTILINE)
-    writes = [m.start() for m in re.finditer(r"gh release (?!view)|gh api -X", UPLOAD)]
-    start, end = UPLOAD.index('if [ "$PUBLISH" = true ]; then\n'), UPLOAD.index('\nelse\n  echo "::notice::a rehearsal')
-    assert len(writes) >= 7 and all(start < at < end for at in writes), "every write to the release is inside the PUBLISH condition"
+
+
+def test_settings_that_the_scripts_rely_on():
+    build, upload = WORKFLOW.read_text(encoding="utf-8").split("\n  upload:\n", 1)
+    assert "\npermissions:\n  contents: read\n" in build and "contents: write" not in build  # third-party tools run there
+    assert "\nconcurrency: city-data\n" in build  # never two runs replacing files at once
+    assert "fail-fast: false\n" in build and "if: ${{ !cancelled() }}\n" in upload  # one failed city does not stop the others
+    assert "      contents: write" in upload and "actions/checkout" not in upload
 
 
 def test_a_published_file_says_which_release_it_is_from():
@@ -308,6 +343,8 @@ MISSING = {"key": "M", "name": "other buses", "status": "missing"}
     ([ENDED], False, False),
     ([OK, MISSING], False, True),  # a first file must be complete; later the good feeds are still refreshed
     ([OK, ENDED], False, True),
+    ([{**OK, "runs": 0}], False, False),
+    ([OK, {**ENDED, "runs": 0}], False, True),  # bad twice over, but one timetable
     ([ENDED, MISSING], False, False),
     ([], False, False),
     (None, False, False),
