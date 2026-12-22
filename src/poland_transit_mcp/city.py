@@ -177,7 +177,8 @@ class City:
             note = (f"Requested date {fmt_date(date)} is outside the loaded timetable "
                     f"({fmt_date(v[0])}..{fmt_date(v[1])}); no departures are shown for it.")
             if v[1] < now_local().date:  # a client's user does not see the start-up line that says this
-                note += (f" It has ended: restart the server, or run: poland-transit-mcp download {self.id}"
+                note += (" It has ended: restart the server to renew it (if that does not help, run "
+                         f"`poland-transit-mcp download {self.id}` first)."
                          if self.from_release else " It has ended: build this city's file again.")
             return note
         return None

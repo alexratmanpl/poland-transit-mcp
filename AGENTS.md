@@ -211,7 +211,7 @@ uv run python scripts/measure.py --cities gdansk --trips 50    # Linux only: it 
 
 - Engine tests skip without the engine; `tests/test_gdansk_data.py` skips without `data/cities/gdansk.sqlite`.
 - **Code map** (`src/poland_transit_mcp/`):
-  - entry and tools: `cli.py` entry, data download; `server.py` the eleven tools; `answers.py` their answer shapes (documented in docs/TOOLS.md); `credits.py` the credits set
+  - entry and tools: `cli.py` entry, data download; `release_files.py` which downloads are used, which files are renewed; `server.py` the eleven tools; `answers.py` their answer shapes (documented in docs/TOOLS.md); `credits.py` the credits set
   - data access: `schema.py` the SQLite schema of a city file; `city.py` opens one; `shared_db.py` its connection, shared by threads; `pool.py` memory budget and
     loading; `memory.py` returns freed memory to the OS
   - places and walking: `places.py` `find_places`; `walk.py` walking graph; `geo.py` geometry helpers

@@ -145,7 +145,7 @@ def test_a_malformed_record_of_timetables_stops_that_city_only(city_dir, tmp_pat
     assert "skipping testowo" in err and "no city data found" in err
 
 
-@pytest.mark.parametrize("channel, says", [("data-latest", "restart the server, or run: poland-transit-mcp download testowo"),
+@pytest.mark.parametrize("channel, says", [("data-latest", "restart the server to renew it (if that does not help, run `poland-transit-mcp download testowo` first)"),
                                            (None, "build this city's file again")])
 def test_an_answer_says_what_to_do_when_the_timetable_has_ended(city_dir, tmp_path, monkeypatch, channel, says):
     from poland_transit_mcp import city as city_module

@@ -70,7 +70,7 @@ def at_least(lowest: int):
 
 
 DOWNLOAD_DEADLINE_S = 1800  # a whole city file, however slowly the server sends it
-RENEW_DEADLINE_S = 20  # all renewals of one start together: an MCP client gives up on a server that is not ready soon
+RENEW_WAIT_S = 5  # what a start waits for renewals: MCP clients give up on a server that is not ready (Codex after 10 s)
 
 
 def data_url(base: str | None = None) -> str:
@@ -120,6 +120,10 @@ def fetch(response, cid: str, directory: Path, old: Path | None = None) -> str |
                 out.write(chunk)
         if why := unusable(cid, Path(part)):
             return why
+        try:
+            City(Path(part)).db.close()  # what the server does with it next
+        except (sqlite3.Error, KeyError, TypeError, ValueError) as e:
+            return f"the server cannot open it ({type(e).__name__}: {str(e)[:200]})"
         published = published_at(response)
         if old:
             if not from_release(old):
@@ -170,12 +174,11 @@ def download(ids: list[str], directory: Path, base: str | None = None) -> list[s
 
 
 def renew_ended(ids: list[str], directory: Path, ask: bool) -> None:
-    """At start, before the files are opened: names each city whose file has a timetable that has ended and, when the
-    file came from the data release (it says so itself, release_files.py) and `ask` is true, fetches the published file
-    again if that one is newer and better. Whatever fails, the server starts with the file it has."""
-    end = time.monotonic() + RENEW_DEADLINE_S
+    """Names each city whose file has a timetable that has ended and, when the file came from the data release (it says
+    so itself, release_files.py) and `ask` is true, fetches the published file again if that one is newer and better.
+    Whatever fails, the file on disk stays."""
     files = {cid: directory / f"{cid}.sqlite" for cid in ids}
-    for cid, path in sorted(files.items(), key=lambda f: f[1].stat().st_size):  # a large file must not starve the others
+    for cid, path in sorted(files.items(), key=lambda f: f[1].stat().st_size):  # most of them within RENEW_WAIT_S
         meta = read_meta(path)
         over = ended(meta["feeds"], today_local()) if meta else []
         if not over or meta.get("city") != cid:  # City.open refuses a file of another city
@@ -185,24 +188,35 @@ def renew_ended(ids: list[str], directory: Path, ask: bool) -> None:
             log(f"{what}. This file is not from the data release, so it is not replaced: build it again")
             continue
         by_hand = f"to fetch it yourself: poland-transit-mcp download {cid} --data-dir {directory}"
-        left = end - time.monotonic()
-        if not ask or left <= 0:
+        if not ask:
             log(f"{what}; {by_hand}")
             continue
+        log(f"{what}: asking the data release for a newer file")
         try:
             request = urllib.request.Request(f"{data_url()}/{cid}.sqlite.gz",
                                              headers={"If-Modified-Since": formatdate(path.stat().st_mtime, usegmt=True)})
-            with net.urlopen(request, timeout=min(5, left), deadline=left) as r:
+            # Windows cannot replace a file that the server has opened, so there only the wait at start counts
+            with net.urlopen(request, timeout=30, deadline=RENEW_WAIT_S if os.name == "nt" else DOWNLOAD_DEADLINE_S) as r:
                 why = fetch(r, cid, directory, old=path)
         except urllib.error.HTTPError as e:
             e.close()
-            why = "there is no newer one yet" if e.code == 304 else f"HTTP {e.code}"
+            why = "none was published since it was saved" if e.code == 304 else f"HTTP {e.code}"
         except Exception as e:  # noqa: BLE001 - no network, or Windows with the file open in another server
-            log(f"{what}, and the new file could not be fetched ({str(e)[:200]}{net.tls_note(e)}); {by_hand}")
+            log(f"{cid}: the new file could not be fetched ({str(e)[:200]}{net.tls_note(e)}); {by_hand}")
             # one wait for a network that is not there, not one for each city
-            ask = ask and not isinstance(e, (urllib.error.URLError, TimeoutError, ConnectionError))
+            ask = not isinstance(e, (urllib.error.URLError, TimeoutError, ConnectionError))
             continue
-        log(f"{what}: {f'kept, as {why}' if why else 'replaced by the newly published file'}")
+        log(f"{cid}: {f'kept the file in use ({why})' if why else 'replaced by the newly published file'}")
+
+
+def renew_at_start(ids: list[str], directory: Path, ask: bool) -> None:
+    """renew_ended before the files are opened, for at most RENEW_WAIT_S. A slower download goes on beside the running
+    server, which keeps the file it has opened; the next start finds the new one."""
+    renewal = threading.Thread(target=renew_ended, args=(ids, directory, ask), daemon=True)
+    renewal.start()
+    renewal.join(RENEW_WAIT_S)
+    if renewal.is_alive():
+        log("the download goes on in the background; until the next start the server uses the files it has")
 
 
 def serve(argv: list[str]) -> None:
@@ -263,7 +277,7 @@ def serve(argv: list[str]) -> None:
     else:
         wanted = sorted(p.stem for p in directory.glob("*.sqlite")) if directory.is_dir() else []
     missing = [c for c in wanted if not (directory / f"{c}.sqlite").exists()]
-    renew_ended([c for c in wanted if c not in missing], directory, ask=not a.no_download)
+    renew_at_start([c for c in wanted if c not in missing], directory, ask=not a.no_download)
     if missing and not a.no_download:
         try:
             download(missing, directory)

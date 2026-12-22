@@ -3,6 +3,9 @@ which a server fetches again at start (release_files.py, cli.renew_ended)."""
 import gzip
 import io
 import os
+import threading
+import time
+import types
 import urllib.error
 from datetime import date, timedelta
 from email.utils import formatdate, parsedate_to_datetime
@@ -11,6 +14,7 @@ import pytest
 from fixture import published_file
 
 from poland_transit_mcp import cli, net, release_files
+from poland_transit_mcp.city import City
 
 TODAY = date(2027, 1, 6)
 
@@ -74,7 +78,8 @@ def test_a_file_from_the_release_is_replaced_once_its_timetable_has_ended(tmp_pa
     (city, since), = release.asked
     assert city == "gdansk" and parsedate_to_datetime(since).timestamp() == OLD_TIME
     assert path.stat().st_mtime == PUBLISHED  # not this machine's clock, which may be wrong
-    assert 'gdansk: the timetable of "G buses" has ended: replaced by the newly published file' in capsys.readouterr().err
+    err = capsys.readouterr().err
+    assert 'gdansk: the timetable of "G buses" has ended' in err and "gdansk: replaced by the newly published file" in err
     cli.renew_ended(["gdansk"], tmp_path, ask=True)
     assert len(release.asked) == 1  # it is current now: no request
 
@@ -103,21 +108,22 @@ def test_the_user_is_told_when_nothing_is_fetched(tmp_path, release, capsys):
 
 
 @pytest.mark.parametrize("published, says, seen", [
-    (published_file("gdansk", OVER), "no more current timetables", True),
-    (published_file("gdansk", feed(status="missing")), "no more current timetables", True),
+    (published_file("gdansk", OVER), "no newer timetable", True),
+    (published_file("gdansk", feed(status="missing")), "no newer timetable", True),
+    (published_file("gdansk", FRESH, meta={"bbox": None}), "the server cannot open it (KeyError: 'bbox')", False),
     (published_file("krakow", FRESH), "another city's file", False),
     (published_file("gdansk", FRESH, schema="2"), "upgrade poland-transit-mcp", False),
     (published_file("gdansk", meta={"feeds": "{"}), "not a readable city file", False),
     (gzip.compress(b""), "not a readable city file", False),
     (gzip.compress(b"<html>busy</html>" * 100), "not a readable city file", False),
-], ids=["ended too", "no timetable", "another city", "newer format", "broken record", "empty", "a web page"])
+], ids=["ended too", "no timetable", "no map area", "another city", "newer format", "broken record", "empty", "a web page"])
 def test_a_published_file_that_is_not_better_is_refused(tmp_path, release, capsys, published, says, seen):
     path = on_disk(tmp_path, "gdansk", OVER)
     before = path.read_bytes()
     release["gdansk"] = published
     cli.renew_ended(["gdansk"], tmp_path, ask=True)
     assert path.read_bytes() == before and names(tmp_path) == ["gdansk.sqlite"]
-    assert "kept, as" in (err := capsys.readouterr().err) and says in err
+    assert "kept the file in use" in (err := capsys.readouterr().err) and says in err
     # after a real file of the city, the next start asks only for one published later; after anything else, again
     assert path.stat().st_mtime == (PUBLISHED if seen else OLD_TIME)
 
@@ -133,8 +139,22 @@ def test_a_city_with_several_timetables_is_renewed_only_when_none_is_lost(tmp_pa
     assert release_files.current(release_files.read_meta(path)["feeds"], TODAY) == 2
 
 
+def test_a_feed_that_is_no_longer_published_does_not_stop_the_renewal_of_another(tmp_path, release):
+    path = on_disk(tmp_path, "krakow", feed("A", 20270105), feed("M", 20270301))
+    release["krakow"] = published_file("krakow", feed("A"))
+    cli.renew_ended(["krakow"], tmp_path, ask=True)
+    assert release_files.read_meta(path)["feeds"] == [feed("A")]
+
+
+def test_a_timetable_that_comes_back_under_another_key_renews_the_file(tmp_path, release):
+    path = on_disk(tmp_path, "gdansk", OVER)
+    release["gdansk"] = published_file("gdansk", feed("G2"))
+    cli.renew_ended(["gdansk"], tmp_path, ask=True)
+    assert release_files.read_meta(path)["feeds"] == [feed("G2")]
+
+
 @pytest.mark.parametrize("answer, says, asked", [
-    (304, "there is no newer one yet", 2),
+    (304, "none was published since it was saved", 2),
     (404, "HTTP 404", 2),
     (urllib.error.URLError("no route to host"), "no route to host", 1),  # one wait for a missing network, not one a city
     (gzip.compress(bytes(range(256)) * 4000)[:900], "could not be fetched", 2),  # cut off on the way
@@ -211,21 +231,61 @@ def test_the_smallest_file_is_renewed_first(tmp_path, release):
     assert [c for c, _ in release.asked] == ["torun", "gdansk"]
 
 
-def test_renewals_have_one_time_limit_together(tmp_path, release, monkeypatch, capsys):
-    monkeypatch.setattr(cli, "RENEW_DEADLINE_S", 0)
-    on_disk(tmp_path, "gdansk", OVER)
+@pytest.fixture()
+def no_server(monkeypatch):
+    """The start ends once the files would be opened; returns what each file held then."""
+    opened = {}
+
+    def refuse(directory, city):
+        opened[city] = release_files.read_meta(directory / f"{city}.sqlite")["feeds"]
+        raise ValueError("not in this test")
+    monkeypatch.setattr(City, "open", refuse)
+    return opened
+
+
+def test_a_slow_renewal_does_not_hold_the_start_and_is_there_for_the_next(tmp_path, release, monkeypatch, no_server, capsys):
+    path = on_disk(tmp_path, "gdansk", OVER)
+    monkeypatch.setattr(cli, "RENEW_WAIT_S", 0.2)
+    arrived, body = threading.Event(), published_file("gdansk", FRESH)
+
+    class Slow(io.BytesIO):
+        def read1(self, n=-1):
+            arrived.wait(10)
+            return super().read1(n)
+    monkeypatch.setattr(net, "_open", lambda request, timeout: Slow(body))
+    started = time.monotonic()
+    with pytest.raises(SystemExit):
+        cli.main(["--cities", "gdansk", "--data-dir", str(tmp_path)])
+    assert time.monotonic() - started < 3 and no_server == {"gdansk": [OVER]}
+    assert "goes on in the background" in capsys.readouterr().err
+    arrived.set()
+    end = time.monotonic() + 5
+    while release_files.read_meta(path)["feeds"] != [FRESH] and time.monotonic() < end:
+        time.sleep(0.01)
+    assert release_files.read_meta(path)["feeds"] == [FRESH]
+
+
+def test_on_windows_a_download_ends_with_the_wait(tmp_path, release, monkeypatch):
+    deadlines, opened = [], net.urlopen
+    monkeypatch.setattr(net, "urlopen", lambda url, timeout, deadline: deadlines.append(deadline) or opened(url, timeout, deadline))
     release["gdansk"] = published_file("gdansk", FRESH)
-    cli.renew_ended(["gdansk"], tmp_path, ask=True)
-    assert release.asked == [] and "poland-transit-mcp download gdansk" in capsys.readouterr().err
+    for name in ("nt", "posix"):
+        on_disk(tmp_path, "gdansk", OVER)
+        monkeypatch.setattr(cli, "os", types.SimpleNamespace(**{**vars(os), "name": name}))
+        cli.renew_ended(["gdansk"], tmp_path, ask=True)
+    assert deadlines == [cli.RENEW_WAIT_S, cli.DOWNLOAD_DEADLINE_S] and cli.RENEW_WAIT_S <= 5
 
 
-@pytest.mark.parametrize("args, asked", [([], ["gdansk", "torun"]), (["--no-download"], [])])
-def test_a_server_renews_at_start_and_not_with_no_download(tmp_path, release, args, asked):
+@pytest.mark.parametrize("args, asked, held", [([], ["gdansk", "torun"], FRESH), (["--no-download"], [], OVER)])
+def test_a_server_renews_at_start_and_not_with_no_download(tmp_path, release, no_server, args, asked, held):
     on_disk(tmp_path, "gdansk", OVER)
     release.update(gdansk=published_file("gdansk", FRESH), torun=published_file("torun", FRESH))
-    with pytest.raises(SystemExit):  # the files have no name or map: no city to serve
+    if args:
+        on_disk(tmp_path, "torun", FRESH)
+    with pytest.raises(SystemExit):
         cli.main(["--cities", "gdansk,torun", "--data-dir", str(tmp_path), *args])
     assert [c for c, _ in release.asked] == asked
+    assert no_server == {"gdansk": [held], "torun": [FRESH]}  # renewed before it is opened
 
 
 def test_a_download_that_is_no_city_file_is_not_saved_and_the_others_are(tmp_path, release, capsys):

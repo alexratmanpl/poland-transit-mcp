@@ -5,7 +5,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Ver
 ## Unreleased
 
 ### Security
-- **`--http` refuses a request over 64 kB.** The limit was the MCP SDK's 4 MB; the largest valid call is about 10 kB.
+- **`--http` refuses a request over 64 kB.** The limit was the MCP SDK's 4 MB; the largest valid call is under 50 kB.
 - **SECURITY.md says where a default install takes city files from.** With the `data-latest` release published, the server downloads a missing city file it is asked for from that release over https. The file is not checked against a checksum or signature, and anyone with write access to the repository can replace it. The text says how to take no file from the release: pass `--no-download` and use files you built.
 
 ### Fixed
@@ -18,7 +18,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Ver
 - **A city that is not published no longer stops the downloads after it.** The first 404 ended the download, so with `--cities all`, `poland` (sorted before `poznan`, and never published) kept `poznan`, `torun`, `warszawa`, `wroclaw` and `zakopane` from being fetched. A 404 now skips only that city: it is logged, the others are fetched, and a last line says which cities were saved and which were not found. Any other failure stops the download as before. `download` exits 1 when a city named on its command line did not arrive. With no list it asks for every built-in city, and exits 1 when any of them but the national layer `poland`, which is not published, did not arrive.
 
 ### Added
-- **A downloaded city file is renewed when its timetable has ended.** At start, the server asks the `data-latest` release for a newer file, and uses it only when it has more current timetables and lost none. A file that you built is never replaced, and `--no-download` turns this off. All renewals of one start take at most 20 seconds; whatever fails, the server starts with the file it has and names the command to run.
+- **A downloaded city file is renewed when its timetable has ended.** At start, the server asks the `data-latest` release for a newer file, and uses it only when that timetable is current again and none got worse. A file that you built is never replaced, and `--no-download` turns this off. A start waits at most 5 seconds; a slower download goes on in the background for the next start (not on Windows). Whatever fails, the server starts with the file it has and names the command to run.
 - **The Zakopane transcription is in the repository.** The input of `scripts/zakopane_gtfs.py`, two readings of the 16 timetable pages of the town's lines 10–18 (one JSON file per page, folders `A` and `B`), is in `data-inputs/zakopane/transcribe/`, with a README on its source: the timetables the town publishes as image PDFs on zakopane.pl, credited to Gmina Miasto Zakopane. The folder is left out of the sdist (the wheel holds only the package).
 
 ### Build

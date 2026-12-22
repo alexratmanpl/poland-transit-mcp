@@ -276,7 +276,7 @@ def published_file(city: str, *feeds: dict, channel: str | None = "data-latest",
     """A city file as the data release has it, gzipped; only its `meta` table, which is what a download is judged by."""
     db = sqlite3.connect(":memory:")
     db.execute("CREATE TABLE meta (key TEXT PRIMARY KEY, value TEXT)")
-    rows = {"city": city, "schema_version": schema, "feeds": json.dumps(list(feeds)), "channel": channel, **(meta or {})}
+    rows = {"city": city, "name": city, "bbox": "[50, 19, 51, 20]", "osm": "{}", "schema_version": schema, "feeds": json.dumps(list(feeds)), "channel": channel, **(meta or {})}
     db.executemany("INSERT INTO meta VALUES (?, ?)", [(k, v) for k, v in rows.items() if v is not None])
     db.commit()
     return gzip.compress(db.serialize(), 1)

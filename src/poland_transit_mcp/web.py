@@ -24,7 +24,8 @@ from typing import Any
 MCP_PATH = "/mcp"
 DEFAULT_MAX_CONNECTIONS: int | None = None  # no cap: see the module text
 KEEP_ALIVE_S = 5
-MAX_BODY = 64 << 10  # bytes: the largest valid call, plan_stations with 40 long names, is about 10 kB (the SDK allows 4 MB)
+MAX_BODY = 64 << 10  # bytes: the largest valid call, plan_stations with 40 long names, is about 10 kB, and under 50 kB with every
+                     # letter escaped (the SDK allows 4 MB)
 # what the SDK allows by itself for its three loopback names
 SDK_HOSTS = ["127.0.0.1:*", "localhost:*", "[::1]:*"]
 SDK_ORIGINS = ["http://127.0.0.1:*", "http://localhost:*", "http://[::1]:*"]

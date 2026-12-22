@@ -2,6 +2,7 @@ import pytest
 from fixture import published_file
 
 from poland_transit_mcp.build.gtfs import Source
+from poland_transit_mcp.city import City
 from poland_transit_mcp.geo import decode_parts, encode_parts, haversine, point_in_rings, simplify
 from poland_transit_mcp.text import fold, tokens
 from poland_transit_mcp.timeutil import LocalTime, add_days, fmt_wall, parse_gtfs_time, parse_when, weekday
@@ -117,6 +118,10 @@ def test_a_download_writes_a_new_temporary_file_and_removes_a_broken_one(tmp_pat
     assert sorted(p.name for p in tmp_path.iterdir()) == ["gdansk.sqlite", "gdansk.sqlite.part", "victim.txt"]
 
 
+def _refuse(directory, city):
+    raise ValueError("not in this test")
+
+
 def _serve_files(monkeypatch, unpublished):
     """net._open answering a gzipped body per city, and 404 for the cities in `unpublished`; returns the ids asked."""
     import io
@@ -184,7 +189,8 @@ def test_cities_all_fetches_the_cities_after_an_unpublished_one(tmp_path, monkey
     from poland_transit_mcp import cli
     from poland_transit_mcp.config import CITIES
     asked = _serve_files(monkeypatch, unpublished={"poland"})
-    with pytest.raises(SystemExit):  # the files have no name or map, so the server finds no city and stops
+    monkeypatch.setattr(City, "open", _refuse)
+    with pytest.raises(SystemExit):  # no city to serve: the start ends after the downloads
         cli.main(["--data-dir", str(tmp_path), "--cities", "all"])
     assert asked == sorted(CITIES) and asked.index("poland") < asked.index("poznan")
     assert sorted(p.stem for p in tmp_path.glob("*.sqlite")) == sorted(c for c in CITIES if c != "poland")

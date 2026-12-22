@@ -2,8 +2,8 @@
 may fetch again.
 
 A file that the release published says so in its `meta` table (`channel`, written by the build). Only such a file is
-ever replaced by a server, only when a timetable in it has ended, and only by a file that has more current timetables
-and lost none. A file that a user built has no `channel`: the server leaves it alone."""
+ever replaced by a server, only when a timetable in it has ended, and only by a file in which that one is current again
+and none got worse. A file that a user built has no `channel`: the server leaves it alone."""
 from __future__ import annotations
 
 import json
@@ -61,6 +61,9 @@ def no_better(new: Path, old: Path, today: date) -> str | None:
     feeds, before = read_meta(new)["feeds"], read_meta(old)["feeds"]
     if worse_feeds(before, feeds, today):
         return "it lost a timetable that the file in use still has"
-    if current(feeds, today) <= current(before, today):
-        return "it has no more current timetables than the file in use"
+    # an ended one is current again, or there are more of them. Not the number alone: a feed that the project no longer
+    # publishes must not stop the renewal of the others
+    over = {f["key"] for f in ended(before, today)}
+    if not current([f for f in feeds if f["key"] in over], today) and current(feeds, today) <= current(before, today):
+        return "it has no newer timetable"
     return None
